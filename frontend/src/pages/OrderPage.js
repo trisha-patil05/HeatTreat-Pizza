@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { useCart } from '../context/CartContext';
+import { GST_RATE, PROMO_CODES } from '../data/pizzas';
 
 const paymentMethods = [
   { id: 'cash', label: '💵 Cash on Delivery' },
@@ -9,180 +10,170 @@ const paymentMethods = [
   { id: 'upi',  label: '📱 UPI (GPay, PhonePe, Paytm)' },
 ];
 
-function OrderSummary() {
+const getSavedUser = () => {
+  try { return JSON.parse(localStorage.getItem('user')) || {}; }
+  catch { return {}; }
+};
+
+function OrderPage() {
   const navigate = useNavigate();
-  const { cartItems, getCartTotal, clearCart } = useCart();
+  const location = useLocation();
+  const { cartItems, clearCart } = useCart();
 
-  const [address, setAddress]           = useState('');
-  const [payment, setPayment]           = useState('cash');
-  const [confirmed, setConfirmed]       = useState(false);
-  const [orderId, setOrderId]           = useState('');
-  const [addressError, setAddressError] = useState('');
-  const [loading, setLoading]           = useState(false);
-  const [apiError, setApiError]         = useState('');
+  // ShoppingCart se aaya promo (agar valid ho)
+  const promoCode = PROMO_CODES[location.state?.promo] ? location.state.promo : null;
+  const discountPercent = promoCode ? PROMO_CODES[promoCode] : 0;
 
-  // ✅ Snapshot — cart clear hone ke baad bhi bill dikhega
-  const [snapshot] = useState({
-    items:      cartItems,
-    subtotal:   getCartTotal(),
-    gst:        Math.round(getCartTotal() * 0.18),
-    grandTotal: getCartTotal() + Math.round(getCartTotal() * 0.18),
-  });
+  const [address, setAddress]     = useState(() => getSavedUser().address || '');
+  const [payment, setPayment]     = useState('cash');
+  const [placed, setPlaced]       = useState(null); // order confirm hone ke baad ka snapshot
+  const [addrErr, setAddrErr]     = useState('');
+  const [loading, setLoading]     = useState(false);
+  const [apiError, setApiError]   = useState('');
+
+  const calc = (items) => {
+    const sub      = items.reduce((s, i) => s + i.price * i.quantity, 0);
+    const discount = Math.round((sub * discountPercent) / 100);
+    const gst      = Math.round((sub - discount) * GST_RATE);
+    return { sub, discount, gst, grand: sub - discount + gst };
+  };
+
+  const bill = calc(cartItems);
 
   const handleSubmit = async () => {
-    if (!address.trim()) {
-      setAddressError('⚠️ Please enter your delivery address.');
+    if (loading) return;
+    if (address.trim().length < 10) {
+      setAddrErr('⚠️ Poora delivery address daalo (kam se kam 10 characters).');
       return;
     }
-    setAddressError('');
-    setApiError('');
-    setLoading(true);
+    setAddrErr(''); setApiError(''); setLoading(true);
 
+    const items = cartItems;
+    const b = bill;
     try {
       const { data } = await api.post('/orders', {
-        cartItems:   snapshot.items,
-        totalAmount: snapshot.grandTotal,
-        address,
+        cartItems: items,
+        totalAmount: b.grand,
+        address: address.trim(),
         payment,
+        promoCode,            // backend ko bhi promo validate karna chahiye
+        discount: b.discount,
       });
 
-      const savedOrderId = data.order._id;
-
-      // Summary ke liye localStorage
-      localStorage.setItem('orderData', JSON.stringify({
-        orderId:    savedOrderId,
-        cartItems:  snapshot.items,
-        subtotal:   snapshot.subtotal,
-        gst:        snapshot.gst,
-        grandTotal: snapshot.grandTotal,
-        address,
+      const order = {
+        orderId: data.order._id,
+        placedAt: data.order.createdAt || new Date().toISOString(),
+        cartItems: items,
+        subtotal: b.sub,
+        discount: b.discount,
+        discountPercent,
+        promoCode,
+        gst: b.gst,
+        grandTotal: b.grand,
+        address: address.trim(),
         payment,
-        size:       snapshot.items[0]?.size     || 'Medium',
-        toppings:   snapshot.items[0]?.toppings || [],
-        drink:      snapshot.items[0]?.drink    || 'Coke',
-        totalPrice: snapshot.grandTotal,
-      }));
-
-      setOrderId(savedOrderId);
-      clearCart(); // ✅ Cart clear AFTER saving everything
-      setConfirmed(true);
-
+        totalPrice: b.grand,
+      };
+      localStorage.setItem('orderData', JSON.stringify(order));
+      clearCart?.();                          // context state clear
+      localStorage.removeItem('cartItems');   // localStorage clear
+      setPlaced(order);
     } catch (err) {
-      console.error("❌ Order Error:", err.response || err);
-      setApiError(err.response?.data?.message || "Order place nahi hua. Dobara try karo.");
+      setApiError(
+        err.response?.data?.message || err.message || 'Order place nahi hua. Dobara try karo.'
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  // ── Empty Cart (sirf tab jab confirmed nahi hua) ──
-  if (!confirmed && snapshot.items.length === 0) {
-    return (
-      <div className="order-page">
-        <div className="order-container">
-          <div className="empty-state">
-            <p>🛒 No items in cart</p>
-            <button className="btn-primary" onClick={() => navigate("/cart")}>Go to Cart</button>
-          </div>
+  if (cartItems.length === 0 && !placed) return (
+    <div className="order-page">
+      <div className="order-container">
+        <div className="empty-state">
+          <p>🛒 Cart empty hai!</p>
+          <button className="btn-primary" onClick={() => navigate('/home')}>Menu Dekho</button>
         </div>
       </div>
-    );
-  }
+    </div>
+  );
 
-  // ── Confirmed — Summary pe navigate ──
-  if (confirmed) {
-    return (
-      <div className="order-page">
-        <div className="order-container" style={{ textAlign: 'center' }}>
-          <div className="order-success-icon">✅</div>
-          <h2 className="page-title" style={{ marginTop: '16px' }}>Order Confirmed!</h2>
-          <p style={{ color: 'var(--text-muted)', margin: '10px 0 20px' }}>
-            Your delicious pizza is on its way 🍕
-          </p>
+  if (placed) return (
+    <div className="order-page">
+      <div className="order-container" style={{ textAlign: 'center', maxWidth: '600px' }}>
+        <span style={{ fontSize: '56px' }}>✅</span>
+        <h2 className="page-title" style={{ textAlign: 'center', marginTop: '16px' }}>Order Confirmed!</h2>
+        <p style={{ color: '#888', margin: '10px 0 24px' }}>Your delicious pizza is on its way 🍕</p>
 
-          <div className="order-confirm-box">
-            <p><span>Order ID</span><strong style={{ fontFamily: 'monospace', fontSize: '13px' }}>#{String(orderId).slice(-8).toUpperCase()}</strong></p>
-            <p><span>Delivery To</span><strong>{address}</strong></p>
-            <p><span>Payment</span><strong>{paymentMethods.find(p => p.id === payment)?.label}</strong></p>
-            <p><span>Estimated Time</span><strong>🕐 30–45 minutes</strong></p>
-            <p><span>Grand Total</span><strong style={{ color: 'var(--orange)' }}>₹{snapshot.grandTotal}</strong></p>
-          </div>
+        <div className="order-confirm-box">
+          <p><span>Order ID</span><strong style={{ fontFamily: 'monospace', color: '#ff6600' }}>#{String(placed.orderId).slice(-6).toUpperCase()}</strong></p>
+          <p><span>Delivery To</span><strong>{placed.address}</strong></p>
+          <p><span>Payment</span><strong>{paymentMethods.find((p) => p.id === placed.payment)?.label}</strong></p>
+          {placed.discount > 0 && (
+            <p><span>Discount ({placed.promoCode})</span><strong style={{ color: '#10b981' }}>- ₹{placed.discount}</strong></p>
+          )}
+          <p><span>Est. Time</span><strong>🕐 30–45 minutes</strong></p>
+          <p><span>Total</span><strong style={{ color: '#ff6600' }}>₹{placed.grandTotal}</strong></p>
+        </div>
 
-          <div style={{ display: 'flex', gap: '12px', marginTop: '24px', flexWrap: 'wrap' }}>
-            {/* ✅ Summary pe navigate */}
-            <button className="btn-primary" style={{ flex: 1 }} onClick={() => navigate('/summary')}>
-              📄 View Receipt
-            </button>
-            <button className="btn-outline" style={{ flex: 1 }} onClick={() => navigate('/my-orders')}>
-              🧾 My Orders
-            </button>
-            <button className="btn-outline" style={{ flex: 1 }} onClick={() => navigate('/home')}>
-              🍕 Order More
-            </button>
-          </div>
+        <div style={{ display: 'flex', gap: '12px', marginTop: '24px', flexWrap: 'wrap' }}>
+          <button className="btn-primary" style={{ flex: 1 }} onClick={() => navigate('/summary')}>📄 View Receipt</button>
+          <button className="btn-outline" style={{ flex: 1 }} onClick={() => navigate('/my-orders')}>🧾 My Orders</button>
+          <button className="btn-outline" style={{ flex: 1 }} onClick={() => navigate('/home')}>🍕 Order More</button>
         </div>
       </div>
-    );
-  }
+    </div>
+  );
 
-  // ── Order Form ──
   return (
     <div className="order-page">
-      <div className="order-container" style={{ maxWidth: '1000px' }}>
+      <div className="order-container">
         <h2 className="page-title">Order Summary</h2>
 
         <div className="order-two-col">
-
-          {/* LEFT — Cart Items */}
+          {/* LEFT */}
           <div className="order-left">
             <p className="input-label" style={{ marginBottom: '12px' }}>🛒 Your Items</p>
-            {snapshot.items.map((item) => (
+            {cartItems.map((item) => (
               <div className="order-item-card" key={item.id}>
                 <p className="order-item-name">{item.name}</p>
-                <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>
+                <p style={{ color: '#888', fontSize: '13px' }}>
                   Qty: {item.quantity} × ₹{item.price} = ₹{item.price * item.quantity}
                 </p>
               </div>
             ))}
             <div className="bill-breakdown" style={{ marginTop: '16px' }}>
-              <div className="bill-row"><span>Subtotal</span><span>₹{snapshot.subtotal}</span></div>
-              <div className="bill-row"><span>GST (18%)</span><span>₹{snapshot.gst}</span></div>
-              <div className="bill-row total-row"><span>Grand Total</span><span>₹{snapshot.grandTotal}</span></div>
+              <div className="bill-row"><span>Subtotal</span><span>₹{bill.sub}</span></div>
+              {bill.discount > 0 && (
+                <div className="bill-row discount-row">
+                  <span>Discount ({promoCode} · {discountPercent}%)</span>
+                  <span>- ₹{bill.discount}</span>
+                </div>
+              )}
+              <div className="bill-row"><span>GST ({Math.round(GST_RATE * 100)}%)</span><span>₹{bill.gst}</span></div>
+              <div className="bill-row total-row"><span>Grand Total</span><span>₹{bill.grand}</span></div>
             </div>
           </div>
 
-          {/* RIGHT — Address + Payment */}
+          {/* RIGHT */}
           <div className="order-right">
             <div className="input-group">
               <label className="input-label">📍 Delivery Address</label>
-              <input
-                className="input-field"
-                type="text"
+              <input className="input-field" type="text"
                 placeholder="Enter your full delivery address"
                 value={address}
-                onChange={(e) => { setAddress(e.target.value); setAddressError(''); }}
-              />
-              {addressError && (
-                <p style={{ color: '#ff4444', fontSize: '13px', marginTop: '6px' }}>{addressError}</p>
-              )}
+                onChange={(e) => { setAddress(e.target.value); setAddrErr(''); }} />
+              {addrErr && <p style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px' }}>{addrErr}</p>}
             </div>
 
             <div className="input-group">
               <label className="input-label">💳 Payment Method</label>
               <div className="payment-options">
-                {paymentMethods.map((method) => (
-                  <label
-                    key={method.id}
-                    className={`payment-option ${payment === method.id ? 'selected-payment' : ''}`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment"
-                      value={method.id}
-                      checked={payment === method.id}
-                      onChange={() => setPayment(method.id)}
-                    />
-                    {method.label}
+                {paymentMethods.map((m) => (
+                  <label key={m.id} className={`payment-option ${payment === m.id ? 'selected-payment' : ''}`}>
+                    <input type="radio" name="payment" value={m.id}
+                      checked={payment === m.id} onChange={() => setPayment(m.id)} />
+                    {m.label}
                   </label>
                 ))}
               </div>
@@ -193,26 +184,15 @@ function OrderSummary() {
             </div>
 
             {apiError && (
-              <div style={{
-                background: 'rgba(255,68,68,0.1)',
-                border: '1px solid rgba(255,68,68,0.3)',
-                borderRadius: '8px',
-                padding: '10px 14px',
-                color: '#ff6666',
-                fontSize: '13px',
-                marginTop: '12px'
-              }}>
+              <div style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '8px', padding: '10px 14px', color: '#ef4444', fontSize: '13px', marginTop: '12px' }}>
                 ❌ {apiError}
               </div>
             )}
 
-            <button
-              className="btn-primary"
-              style={{ width: '100%', marginTop: '20px', padding: '14px' }}
-              onClick={handleSubmit}
-              disabled={loading}
-            >
-              {loading ? '⏳ Placing Order...' : 'Confirm Order ✓'}
+            <button className="btn-primary"
+              style={{ width: '100%', marginTop: '20px', padding: '14px', fontSize: '15px' }}
+              onClick={handleSubmit} disabled={loading}>
+              {loading ? '⏳ Placing Order...' : `Confirm Order — ₹${bill.grand}`}
             </button>
           </div>
         </div>
@@ -221,4 +201,4 @@ function OrderSummary() {
   );
 }
 
-export default OrderSummary;
+export default OrderPage;

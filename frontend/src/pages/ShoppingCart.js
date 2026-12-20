@@ -2,8 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext"; // ✅ Toast
-
-const PROMO_CODES = { HEAT10: 10, PIZZA20: 20 };
+import { GST_RATE, PROMO_CODES } from "../data/pizzas";
 
 function ShoppingCart() {
   const navigate    = useNavigate();
@@ -18,7 +17,7 @@ function ShoppingCart() {
   const discountPercent = appliedPromo ? PROMO_CODES[appliedPromo] : 0;
   const discountAmount  = Math.round(subtotal * discountPercent / 100);
   const afterDiscount   = subtotal - discountAmount;
-  const gst             = Math.round(afterDiscount * 0.18);
+  const gst             = Math.round(afterDiscount * GST_RATE);
   const grandTotal      = afterDiscount + gst;
 
   const handleApplyPromo = () => {
@@ -143,7 +142,7 @@ function ShoppingCart() {
             <button
               className="btn-primary"
               style={{ width: '100%', padding: '14px', marginTop: '8px' }}
-              onClick={() => navigate("/order")}
+              onClick={() => navigate("/order", { state: { promo: appliedPromo } })}
             >
               Proceed to Order →
             </button>

@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-function Summary() {
-  const [order, setOrder] = useState(null);
-  const navigate = useNavigate();
+const loadOrder = () => {
+  try { return JSON.parse(localStorage.getItem('orderData')); }
+  catch { return null; }
+};
 
-  useEffect(() => {
-    const data = localStorage.getItem('orderData');
-    if (data) setOrder(JSON.parse(data));
-  }, []);
+function Summary() {
+  const navigate = useNavigate();
+  const order = useMemo(loadOrder, []);
 
   if (!order) return (
     <div className="summary-page">
@@ -20,20 +20,28 @@ function Summary() {
     </div>
   );
 
-  const subtotal   = order.subtotal   || order.totalPrice || 0;
-  const gst        = order.gst        || Math.round(subtotal * 0.18);
-  const grandTotal = order.grandTotal || subtotal + gst;
-  const orderId    = order.orderId    || 'HT000000';
+  const subtotal   = order.subtotal ?? order.totalPrice ?? 0;
+  const discount   = order.discount || 0;
+  const gst        = order.gst ?? Math.round((subtotal - discount) * 0.18);
+  const grandTotal = order.grandTotal ?? subtotal - discount + gst;
+  const orderId    = String(order.orderId || 'HT000000').slice(-6).toUpperCase();
+  const placedAt   = order.placedAt ? new Date(order.placedAt) : new Date();
+
+  const dateShort = placedAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const dateLong  = placedAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+  const timeStr   = placedAt.toLocaleTimeString('en-IN');
 
   const paymentLabel =
     order.payment === 'cash' ? '💵 Cash on Delivery' :
     order.payment === 'card' ? '💳 Credit / Debit Card' :
     order.payment === 'upi'  ? '📱 UPI' : order.payment || 'Cash on Delivery';
 
+  const discountLine = discount > 0 ? `${order.promoCode || 'Promo'} (${order.discountPercent || ''}%)` : '';
+
   const handleDownload = () => {
     const itemsText = order.cartItems?.length > 0
-      ? order.cartItems.map(i => `  • ${i.name} x${i.quantity}  =  ₹${i.price * i.quantity}`).join('\n')
-      : `  • Pizza (${order.size || 'Medium'})`;
+      ? order.cartItems.map((i) => `  • ${i.name} x${i.quantity}  =  ₹${i.price * i.quantity}`).join('\n')
+      : '  • (items unavailable)';
 
     const receipt = `
 ╔══════════════════════════════════════╗
@@ -41,9 +49,9 @@ function Summary() {
            ORDER RECEIPT
 ╚══════════════════════════════════════╝
 
-  Order ID   : ${orderId}
-  Date       : ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
-  Time       : ${new Date().toLocaleTimeString('en-IN')}
+  Order ID   : #${orderId}
+  Date       : ${dateLong}
+  Time       : ${timeStr}
 
 ──────────────────────────────────────
   ITEMS ORDERED
@@ -60,7 +68,7 @@ ${itemsText}
 ──────────────────────────────────────
   BILL SUMMARY
 ──────────────────────────────────────
-  Subtotal   : ₹${subtotal}
+  Subtotal   : ₹${subtotal}${discount > 0 ? `\n  Discount   : - ₹${discount}  ${discountLine}` : ''}
   GST (18%)  : ₹${gst}
   ─────────────────────────────
   TOTAL      : ₹${grandTotal}
@@ -81,11 +89,14 @@ ${itemsText}
 
   const handleWhatsApp = () => {
     const itemsList = order.cartItems?.length > 0
-      ? order.cartItems.map(i => `• ${i.name} x${i.quantity} = ₹${i.price * i.quantity}`).join('\n')
-      : `• Pizza (${order.size || 'Medium'})`;
+      ? order.cartItems.map((i) => `• ${i.name} x${i.quantity} = ₹${i.price * i.quantity}`).join('\n')
+      : '• (items unavailable)';
 
-    const msg = `🍕 *HeatTreat Pizza — Order Confirmed!* 🔥\n\n📋 *Order ID:* ${orderId}\n📍 *Delivery:* ${order.address || 'N/A'}\n💳 *Payment:* ${paymentLabel}\n\n🛒 *Items:*\n${itemsList}\n\n✅ *Total:* ₹${grandTotal}\n\n🕐 Est. Delivery: 30–45 minutes`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+    const msg =
+      `🍕 *HeatTreat Pizza — Order Confirmed!* 🔥\n\n📋 *Order ID:* #${orderId}\n📍 *Delivery:* ${order.address || 'N/A'}\n💳 *Payment:* ${paymentLabel}\n\n🛒 *Items:*\n${itemsList}\n\n` +
+      (discount > 0 ? `🏷️ *Discount:* -₹${discount}\n` : '') +
+      `✅ *Total:* ₹${grandTotal}\n\n🕐 Est. Delivery: 30–45 minutes`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
   };
 
   return (
@@ -105,11 +116,11 @@ ${itemsText}
             <p className="input-label" style={{ marginBottom: '14px' }}>📋 Order Details</p>
 
             {[
-              { label: 'Order ID',     value: <strong style={{ color: '#ff6600', fontFamily: 'monospace' }}>#{String(orderId).slice(-8).toUpperCase()}</strong> },
-              { label: 'Date',         value: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) },
-              { label: 'Delivery To',  value: order.address },
-              { label: 'Payment',      value: paymentLabel },
-              { label: 'Status',       value: <span style={{ color: '#10b981' }}>✅ Confirmed</span> },
+              { label: 'Order ID',    value: <strong style={{ color: '#ff6600', fontFamily: 'monospace' }}>#{orderId}</strong> },
+              { label: 'Date',        value: dateShort },
+              { label: 'Delivery To', value: order.address },
+              { label: 'Payment',     value: paymentLabel },
+              { label: 'Status',      value: <span style={{ color: '#10b981' }}>✅ Confirmed</span> },
             ].map((row, i) => (
               <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '9px 0', borderBottom: '1px solid #222', fontSize: '14px', gap: '12px' }}>
                 <span style={{ color: '#888' }}>{row.label}</span>
@@ -136,6 +147,11 @@ ${itemsText}
 
             <div className="bill-breakdown">
               <div className="bill-row"><span>Subtotal</span><span>₹{subtotal}</span></div>
+              {discount > 0 && (
+                <div className="bill-row discount-row">
+                  <span>Discount {discountLine}</span><span>- ₹{discount}</span>
+                </div>
+              )}
               <div className="bill-row"><span>GST (18%)</span><span>₹{gst}</span></div>
               <div className="bill-row total-row"><span>Grand Total</span><span>₹{grandTotal}</span></div>
             </div>
@@ -145,21 +161,13 @@ ${itemsText}
             </div>
 
             <div style={{ display: 'flex', gap: '10px', marginTop: '20px', flexWrap: 'wrap' }}>
-              <button className="btn-primary" style={{ flex: 1 }} onClick={handleDownload}>
-                📄 Download Receipt
-              </button>
-              <button className="btn-whatsapp" style={{ flex: 1 }} onClick={handleWhatsApp}>
-                💬 WhatsApp
-              </button>
+              <button className="btn-primary" style={{ flex: 1 }} onClick={handleDownload}>📄 Download Receipt</button>
+              <button className="btn-whatsapp" style={{ flex: 1 }} onClick={handleWhatsApp}>💬 WhatsApp</button>
             </div>
 
             <div style={{ display: 'flex', gap: '10px', marginTop: '10px', flexWrap: 'wrap' }}>
-              <button className="btn-outline" style={{ flex: 1 }} onClick={() => navigate('/my-orders')}>
-                🧾 My Orders
-              </button>
-              <button className="btn-outline" style={{ flex: 1 }} onClick={() => navigate('/home')}>
-                🍕 Order More
-              </button>
+              <button className="btn-outline" style={{ flex: 1 }} onClick={() => navigate('/my-orders')}>🧾 My Orders</button>
+              <button className="btn-outline" style={{ flex: 1 }} onClick={() => navigate('/home')}>🍕 Order More</button>
             </div>
           </div>
         </div>

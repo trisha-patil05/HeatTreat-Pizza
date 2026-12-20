@@ -53,6 +53,7 @@ export const AuthProvider = ({ children }) => {
   return (
     <AuthContext.Provider value={{
       user,
+      setUser,   // ✅ Login.js login ke baad context sync karne ke liye
       login,
       register,
       logout,

@@ -60,7 +60,8 @@ export default function ProfilePage() {
     } finally {
         setFetchLoading(false);
     }
-}, [user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+}, []); // sirf mount pe — updateUser() se user badalne par dobara fetch nahi hoga
 
  // Fetch profile from backend on mount
     useEffect(() => {
@@ -70,6 +71,7 @@ export default function ProfilePage() {
     // Fetch order stats
     useEffect(() => {
         if (activeTab === 'orders') fetchOrderStats();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab]);
 
     const fetchOrderStats = async () => {

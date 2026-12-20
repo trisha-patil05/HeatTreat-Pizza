@@ -1,60 +1,45 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import BannerCarousel from '../components/BannerCarousel';
-
-const pizzas = [
-  { id: 1,  name: 'Margherita',             price: 200, category: 'Veg',             image: '/pizzas/1.jpeg' },
-  { id: 2,  name: 'Pepperoni',              price: 250, category: 'Non-Veg',         image: 'https://upload.wikimedia.org/wikipedia/commons/d/d1/Pepperoni_pizza.jpg' },
-  { id: 3,  name: 'Veggie Delight',         price: 230, category: 'Veg',             image: 'https://upload.wikimedia.org/wikipedia/commons/a/a3/Eq_it-na_pizza-margherita_sep2005_sml.jpg' },
-  { id: 4,  name: 'BBQ Chicken',            price: 270, category: 'Non-Veg',         image: '/pizzas/2.jpg' },
-  { id: 5,  name: 'Paneer Tikka',           price: 260, category: 'Veg,Spicy',       image: '/pizzas/5.jpeg' },
-  { id: 6,  name: 'Hawaiian',               price: 240, category: 'Non-Veg',         image: '/pizzas/6.jpeg' },
-  { id: 7,  name: 'Four Cheese',            price: 280, category: 'Veg',             image: '/pizzas/7.jpeg' },
-  { id: 8,  name: 'Mexican Green Wave',     price: 250, category: 'Veg,Spicy',       image: '/pizzas/8.jpeg' },
-  { id: 9,  name: 'Seafood Supreme',        price: 300, category: 'Non-Veg',         image: '/pizzas/9.jpg' },
-  { id: 10, name: 'Mushroom and Truffle',   price: 320, category: 'Veg',             image: '/pizzas/10.jpeg' },
-  { id: 11, name: 'Buffalo Chicken',        price: 290, category: 'Non-Veg,Spicy',   image: '/pizzas/11(1).jpeg' },
-  { id: 12, name: 'Pesto Chicken',          price: 280, category: 'Non-Veg',         image: '/pizzas/12.jpeg' },
-  { id: 13, name: 'Smoked Salmon',          price: 350, category: 'Non-Veg',         image: '/pizzas/13.jpeg' },
-  { id: 14, name: 'Cheese and Spinach',     price: 230, category: 'Veg',             image: '/pizzas/14.jpeg' },
-  { id: 15, name: 'Tandoori Chicken',       price: 270, category: 'Non-Veg,Spicy',   image: '/pizzas/15.jpeg' },
-  { id: 16, name: 'Meat Lovers',            price: 330, category: 'Non-Veg',         image: '/pizzas/16.jpg' },
-  { id: 17, name: 'Salami',                 price: 260, category: 'Non-Veg',         image: '/pizzas/17.jpeg' },
-  { id: 18, name: 'Bianca',                 price: 250, category: 'Veg',             image: '/pizzas/18.jpeg' },
-  { id: 19, name: 'Caprese',                price: 220, category: 'Veg',             image: '/pizzas/19.jpeg' },
-  { id: 20, name: 'Prosciutto and Arugula', price: 290, category: 'Non-Veg',         image: '/pizzas/20.jpeg' },
-  { id: 21, name: 'Eggplant Parmesan',      price: 260, category: 'Veg',             image: '/pizzas/21.jpeg' },
-  { id: 22, name: 'Cheeseburger Pizza',     price: 280, category: 'Non-Veg',         image: '/pizzas/22.jpeg' },
-  { id: 23, name: 'Breakfast Pizza',        price: 300, category: 'Non-Veg',         image: '/pizzas/23.jpeg' },
-  { id: 24, name: 'Carbonara',              price: 310, category: 'Non-Veg',         image: '/pizzas/24.jpeg' },
-  { id: 25, name: 'Peking Duck',            price: 350, category: 'Non-Veg',         image: '/pizzas/25.jpeg' },
-  { id: 26, name: 'Zaatar',                 price: 220, category: 'Veg',             image: '/pizzas/26.jpeg' },
-  { id: 27, name: 'Vegan Delight',          price: 240, category: 'Veg',             image: '/pizzas/27.jpeg' },
-  { id: 28, name: 'Spinach and Artichoke',  price: 270, category: 'Veg',             image: '/pizzas/28.jpg' },
-];
+import { useCart } from '../context/CartContext';
+import { useToast } from '../context/ToastContext';
+import { hasCategory, makeItemId, pizzas } from '../data/pizzas';
 
 function HomePage() {
   const navigate = useNavigate();
-  const [search,   setSearch]   = useState('');
-  const [category, setCategory] = useState('All');
-  const [sort,     setSort]     = useState('default');
+  const { addToCart } = useCart();
+  const { showToast } = useToast();
+
+  const [searchParams] = useSearchParams();
+  const [search,    setSearch]    = useState(searchParams.get('q') || '');
+  const [category,  setCategory]  = useState('All');
+  const [sort,      setSort]      = useState('default');
   const [loadingId, setLoadingId] = useState(null);
 
-  const addToCart = (pizza) => {
+  // Navbar search se aaya ?q=... URL ke saath sync rakho
+  useEffect(() => {
+    setSearch(searchParams.get('q') || '');
+  }, [searchParams]);
+
+  // Home se quick-add: default options (Small / Thin / Tomato) — PizzaDetails ke id format se match karta hai
+  const handleAddToCart = (pizza) => {
     setLoadingId(pizza.id);
-    setTimeout(() => {
-      const cart = JSON.parse(localStorage.getItem('cartItems') || '[]');
-      const idx  = cart.findIndex(i => i.id === pizza.id);
-      if (idx >= 0) cart[idx].quantity += 1;
-      else cart.push({ ...pizza, quantity: 1 });
-      localStorage.setItem('cartItems', JSON.stringify(cart));
-      setLoadingId(null);
-    }, 400);
+    const defaults = { size: 'Small', crust: 'Thin', sauce: 'Tomato', toppings: [], drink: 'None' };
+    addToCart({
+      id: makeItemId({ id: pizza.id, ...defaults }),
+      name: pizza.name,
+      price: pizza.price,
+      image: pizza.image,
+      ...defaults,
+    });
+    showToast(`${pizza.name} cart me add ho gaya 🍕`, 'success');
+    setTimeout(() => setLoadingId(null), 300);
   };
 
-  let filtered = pizzas.filter(p =>
-    p.name.toLowerCase().includes(search.toLowerCase()) &&
-    (category === 'All' || p.category.toLowerCase().includes(category.toLowerCase()))
+  let filtered = pizzas.filter(
+    (p) =>
+      p.name.toLowerCase().includes(search.trim().toLowerCase()) &&
+      hasCategory(p, category)
   );
   if (sort === 'low')  filtered = [...filtered].sort((a, b) => a.price - b.price);
   if (sort === 'high') filtered = [...filtered].sort((a, b) => b.price - a.price);
@@ -72,9 +57,9 @@ function HomePage() {
             placeholder="🔍 Search pizza..."
             className="search-input"
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={(e) => setSearch(e.target.value)}
           />
-          <select className="sort-select" value={sort} onChange={e => setSort(e.target.value)}>
+          <select className="sort-select" value={sort} onChange={(e) => setSort(e.target.value)}>
             <option value="default">Sort: Default</option>
             <option value="low">Price: Low → High</option>
             <option value="high">Price: High → Low</option>
@@ -82,7 +67,7 @@ function HomePage() {
         </div>
 
         <div className="category-filters">
-          {['All', 'Veg', 'Non-Veg', 'Spicy'].map(cat => (
+          {['All', 'Veg', 'Non-Veg', 'Spicy'].map((cat) => (
             <button
               key={cat}
               className={category === cat ? 'active-filter' : ''}
@@ -96,29 +81,30 @@ function HomePage() {
 
       {filtered.length === 0 ? (
         <div className="no-results">
-          <p>😕 No pizzas found for "<strong>{search}</strong>"</p>
+          <p>😕 No pizzas found{search && <> for "<strong>{search}</strong>"</>}</p>
           <button className="btn-primary" onClick={() => { setSearch(''); setCategory('All'); }}>
             Clear Filters
           </button>
         </div>
       ) : (
         <div className="pizza-list">
-          {filtered.map(pizza => (
+          {filtered.map((pizza) => (
             <div key={pizza.id} className="pizza-card">
               <img
                 src={pizza.image}
                 alt={pizza.name}
                 className="pizza-image"
-                onError={e => { e.target.src = '/pizzas/1.jpeg'; }}
+                onError={(e) => {
+                  // infinite loop se bachne ke liye onerror hata do
+                  e.target.onerror = null;
+                  e.target.src = '/pizzas/1.jpeg';
+                }}
               />
               <h3>{pizza.name}</h3>
               <p>₹{pizza.price}</p>
               <div className="card-buttons">
                 <button onClick={() => navigate(`/pizza/${pizza.id}`)}>View Details</button>
-                <button
-                  onClick={() => addToCart(pizza)}
-                  disabled={loadingId === pizza.id}
-                >
+                <button onClick={() => handleAddToCart(pizza)} disabled={loadingId === pizza.id}>
                   {loadingId === pizza.id ? 'Adding...' : 'Add to Cart'}
                 </button>
               </div>

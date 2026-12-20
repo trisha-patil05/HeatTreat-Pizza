@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+// Localhost pe local backend, deployed site pe Render backend
+const API =
+  process.env.REACT_APP_API_URL ||
+  (window.location.hostname === "localhost"
+    ? "http://localhost:5000/api"
+    : "https://heattreat-backend.onrender.com/api");
+
+
 const TABS = ["Overview", "Pizzas", "Orders", "Users"];
 
 const initialPizzas = [
@@ -41,20 +49,16 @@ export default function AdminDashboard() {
   const fetchOrders = useCallback(async () => {
     setOL(true);
     try {
-      const res  = await fetch("https://heattreat-backend.onrender.com/api/orders/all", { headers: { Authorization: `Bearer ${getToken()}` } });
+      const res  = await fetch(`${API}/orders/all`, { headers: { Authorization: `Bearer ${getToken()}` } });
       const data = await res.json();
       const list = data.orders || [];
       setOrders(list);
-      setStats(prev => ({
-  ...prev,
-  revenue: list
-    .filter(o => o.status === "Delivered")
-    .reduce((s, o) => s + o.totalAmount, 0),
-  total: list.length,
-  pending: list.filter(
-    o => !["Delivered", "Cancelled"].includes(o.status)
-  ).length
-}));
+      setStats({
+        revenue: list.filter(o => o.status === "Delivered").reduce((s, o) => s + o.totalAmount, 0),
+        total:   list.length,
+        pending: list.filter(o => !["Delivered","Cancelled"].includes(o.status)).length,
+        users:   stats.users
+      });
     } catch (e) { console.error(e); }
     finally { setOL(false); }
   }, []);
@@ -62,7 +66,7 @@ export default function AdminDashboard() {
   const fetchUsers = useCallback(async () => {
     setUL(true);
     try {
-      const res  = await fetch("https://heattreat-backend.onrender.com/api/auth/users", { headers: { Authorization: `Bearer ${getToken()}` } });
+      const res  = await fetch(`${API}/auth/users`, { headers: { Authorization: `Bearer ${getToken()}` } });
       const data = await res.json();
       setUsers(data.users || []);
       setStats(s => ({ ...s, users: (data.users || []).length }));
@@ -71,18 +75,13 @@ export default function AdminDashboard() {
   }, []);
 
   useEffect(() => {
-  if (activeTab === "Overview" || activeTab === "Orders") {
-    fetchOrders();
-  }
-
-  if (activeTab === "Overview" || activeTab === "Users") {
-    fetchUsers();
-  }
-}, [activeTab, fetchOrders, fetchUsers]);
+    if (activeTab === "Overview" || activeTab === "Orders") fetchOrders();
+    if (activeTab === "Overview" || activeTab === "Users")  fetchUsers();
+  }, [activeTab]);
 
   const updateStatus = async (id, status) => {
     try {
-      await fetch(`https://heattreat-backend.onrender.com/api/orders/${id}/status`, {
+      await fetch(`${API}/orders/${id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify({ status })

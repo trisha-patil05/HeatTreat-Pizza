@@ -1,218 +1,339 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+import { pizzas } from '../data/pizzas';
+import './Navbar.css';
 
-const ALL_PIZZAS = [
-  { id: 1,  name: 'Margherita',             price: 200, category: 'Veg' },
-  { id: 2,  name: 'Pepperoni',              price: 250, category: 'Non-Veg' },
-  { id: 3,  name: 'Veggie Delight',         price: 230, category: 'Veg' },
-  { id: 4,  name: 'BBQ Chicken',            price: 270, category: 'Non-Veg' },
-  { id: 5,  name: 'Paneer Tikka',           price: 260, category: 'Veg' },
-  { id: 6,  name: 'Hawaiian',               price: 240, category: 'Non-Veg' },
-  { id: 7,  name: 'Four Cheese',            price: 280, category: 'Veg' },
-  { id: 8,  name: 'Mexican Green Wave',     price: 250, category: 'Veg' },
-  { id: 9,  name: 'Seafood Supreme',        price: 300, category: 'Non-Veg' },
-  { id: 10, name: 'Mushroom and Truffle',   price: 320, category: 'Veg' },
-  { id: 11, name: 'Buffalo Chicken',        price: 290, category: 'Non-Veg' },
-  { id: 12, name: 'Pesto Chicken',          price: 280, category: 'Non-Veg' },
-  { id: 13, name: 'Smoked Salmon',          price: 350, category: 'Non-Veg' },
-  { id: 14, name: 'Cheese and Spinach',     price: 230, category: 'Veg' },
-  { id: 15, name: 'Tandoori Chicken',       price: 270, category: 'Non-Veg' },
-  { id: 16, name: 'Meat Lovers',            price: 330, category: 'Non-Veg' },
-  { id: 17, name: 'Salami',                 price: 260, category: 'Non-Veg' },
-  { id: 18, name: 'Bianca',                 price: 250, category: 'Veg' },
-  { id: 19, name: 'Caprese',                price: 220, category: 'Veg' },
-  { id: 20, name: 'Prosciutto and Arugula', price: 290, category: 'Non-Veg' },
-  { id: 21, name: 'Eggplant Parmesan',      price: 260, category: 'Veg' },
-  { id: 22, name: 'Cheeseburger Pizza',     price: 280, category: 'Non-Veg' },
-  { id: 23, name: 'Breakfast Pizza',        price: 300, category: 'Non-Veg' },
-  { id: 24, name: 'Carbonara',              price: 310, category: 'Non-Veg' },
-  { id: 25, name: 'Peking Duck',            price: 350, category: 'Non-Veg' },
-  { id: 26, name: 'Zaatar',                 price: 220, category: 'Veg' },
-  { id: 27, name: 'Vegan Delight',          price: 240, category: 'Veg' },
-  { id: 28, name: 'Spinach and Artichoke',  price: 270, category: 'Veg' },
+const USER_LINKS = [
+  { to: '/home',       label: 'Menu',           icon: '🍕' },
+  { to: '/pizza-cart', label: 'Build Your Own', icon: '🧑‍🍳' },
+  { to: '/my-orders',  label: 'My Orders',      icon: '📦' },
+  { to: '/story',      label: 'Our Story',      icon: '📖' },
+  { to: '/contact',    label: 'Contact',        icon: '📞' },
 ];
 
-// ✅ Safe localStorage helpers — no Context needed
-const getUser = () => {
-  try { return JSON.parse(localStorage.getItem('user')) || null; }
-  catch { return null; }
-};
+const GUEST_LINKS = [
+  { to: '/',        label: 'Home',      icon: '🏠' },
+  { to: '/story',   label: 'Our Story', icon: '📖' },
+  { to: '/contact', label: 'Contact',   icon: '📞' },
+];
 
-const getCartCount = () => {
-  try {
-    const cart = JSON.parse(localStorage.getItem('cartItems') || '[]');
-    return cart.reduce((s, i) => s + (i.quantity || 1), 0);
-  } catch { return 0; }
-};
+const ADMIN_LINKS = [
+  { to: '/admin-dashboard',      label: 'Admin Dashboard', icon: '⚙️' },
+  { to: '/admin/wheel-settings', label: 'Wheel Settings',  icon: '🎡' },
+  { to: '/admin/winners',        label: 'Wheel Winners',   icon: '🏆' },
+];
+
+const linkClass = ({ isActive }) => `ht-link${isActive ? ' active' : ''}`;
+const drawerClass = ({ isActive }) => `ht-drawer-link${isActive ? ' active' : ''}`;
+const tabClass = ({ isActive }) => `ht-tab${isActive ? ' active' : ''}`;
 
 export default function Navbar() {
-  const navigate  = useNavigate();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user, logout, loading } = useAuth();
+  const { cartItems, clearCart } = useCart();
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [menuOpen,   setMenuOpen]   = useState(false);
+  const [query,      setQuery]      = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeIdx,  setActiveIdx]  = useState(-1);
+
   const menuRef   = useRef(null);
   const searchRef = useRef(null);
 
-  const [user,       setUser]       = useState(getUser);
-  const [cartCount,  setCartCount]  = useState(getCartCount);
-  const [menuOpen,   setMenuOpen]   = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [results,    setResults]    = useState([]);
+  const isAdmin   = user?.role === 'admin';
+  const links     = user ? USER_LINKS : GUEST_LINKS;
+  const cartCount = (cartItems || []).reduce((s, i) => s + (i.quantity || 1), 0);
+  const name      = user?.name || user?.username || 'User';
+  const initial   = name.charAt(0).toUpperCase();
 
-  // ✅ Poll localStorage every 500ms — no Context needed
+  // Route badalte hi sab kuch band
   useEffect(() => {
-    const interval = setInterval(() => {
-      setUser(getUser());
-      setCartCount(getCartCount());
-    }, 500);
-    return () => clearInterval(interval);
-  }, []);
+    setDrawerOpen(false);
+    setMenuOpen(false);
+    setSearchOpen(false);
+  }, [location.pathname]);
 
-  // Close dropdowns on outside click
+  // Drawer khula ho to page scroll lock + Escape se band
   useEffect(() => {
-    const handler = (e) => {
-      if (menuRef.current   && !menuRef.current.contains(e.target))   setMenuOpen(false);
-      if (searchRef.current && !searchRef.current.contains(e.target)) {
-        setSearchOpen(false); setSearchTerm(''); setResults([]);
-      }
+    document.body.style.overflow = drawerOpen ? 'hidden' : '';
+    const onKey = (e) => {
+      if (e.key === 'Escape') { setDrawerOpen(false); setMenuOpen(false); setSearchOpen(false); }
     };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = '';
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [drawerOpen]);
+
+  // Bahar click pe dropdowns band
+  useEffect(() => {
+    const onDown = (e) => {
+      if (menuRef.current   && !menuRef.current.contains(e.target))   setMenuOpen(false);
+      if (searchRef.current && !searchRef.current.contains(e.target)) setSearchOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
   }, []);
 
-  const handleSearch = (val) => {
-    setSearchTerm(val);
-    if (!val.trim()) { setResults([]); return; }
-    setResults(
-      ALL_PIZZAS.filter(p =>
-        p.name.toLowerCase().includes(val.toLowerCase()) ||
-        p.category.toLowerCase().includes(val.toLowerCase())
-      ).slice(0, 6)
-    );
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return pizzas
+      .filter((p) => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [query]);
+
+  const resetSearch = () => { setQuery(''); setSearchOpen(false); setActiveIdx(-1); };
+
+  const openPizza = (p) => { navigate(`/pizza/${p.id}`); resetSearch(); };
+
+  const submitSearch = () => {
+    if (activeIdx >= 0 && results[activeIdx]) return openPizza(results[activeIdx]);
+    if (query.trim()) navigate(`/home?q=${encodeURIComponent(query.trim())}`);
+    resetSearch();
+  };
+
+  const onSearchKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActiveIdx((i) => Math.min(i + 1, results.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActiveIdx((i) => Math.max(i - 1, -1)); }
+    else if (e.key === 'Enter') submitSearch();
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    logout();
+    clearCart?.();
     localStorage.removeItem('cartItems');
-    setUser(null);
-    setCartCount(0);
     setMenuOpen(false);
+    setDrawerOpen(false);
     navigate('/');
   };
 
-  const go = (path) => { navigate(path); setMenuOpen(false); };
+  // Auth load hone tak sirf logo dikhao (guest links ka flicker na ho)
+  if (loading) {
+    return (
+      <header className="ht-nav">
+        <div className="ht-nav-inner">
+          <span className="ht-logo"><span className="ht-logo-emoji">🍕</span><span className="ht-logo-text">Heat<b>Treat</b></span></span>
+        </div>
+      </header>
+    );
+  }
+
+  const addressShort = user?.address ? user.address.split(',')[0].slice(0, 22) : '';
 
   return (
-    <header className="navbar">
-      {/* Logo */}
-      <h1 className="navbar-logo" onClick={() => navigate(user ? '/home' : '/')}>
-        🍕 HeatTreat Pizza
-      </h1>
+    <>
+      <header className="ht-nav">
+        <div className="ht-nav-inner">
 
-      <nav className="navbar-links">
-        {!user ? (
-          <>
-            <Link to="/">Home</Link>
-            <Link to="/story">Our Story</Link>
-            <Link to="/contact">Contact</Link>
-            <button className="navbar-btn" onClick={() => navigate('/login')}>Login</button>
-          </>
-        ) : (
-          <>
-            <Link to="/home">Menu</Link>
-            <Link to="/story">Our Story</Link>
-            <Link to="/contact">Contact</Link>
+          {/* Mobile hamburger */}
+          <button className="ht-icon-btn ht-hamburger" aria-label="Open menu" onClick={() => setDrawerOpen(true)}>☰</button>
 
-            {/* ✅ Search */}
-            <div className="navbar-search-wrapper" ref={searchRef}>
-              {searchOpen ? (
-                <div className="navbar-search-box">
-                  <input
-                    autoFocus
-                    type="text"
-                    className="navbar-search-input"
-                    placeholder="🔍 Search pizza..."
-                    value={searchTerm}
-                    onChange={e => handleSearch(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && searchTerm.trim()) {
-                        navigate('/home');
-                        setSearchOpen(false); setSearchTerm(''); setResults([]);
-                      }
-                    }}
-                  />
-                  <button className="navbar-search-close"
-                    onClick={() => { setSearchOpen(false); setSearchTerm(''); setResults([]); }}>
-                    ✕
-                  </button>
-                  {results.length > 0 && (
-                    <div className="navbar-search-results">
-                      {results.map(p => (
-                        <div key={p.id} className="navbar-search-item"
-                          onClick={() => { navigate(`/pizza/${p.id}`); setSearchOpen(false); setSearchTerm(''); setResults([]); }}>
-                          <span className="search-item-emoji">🍕</span>
-                          <div>
-                            <span className="search-item-name">{p.name}</span>
-                            <span className="search-item-meta">{p.category} • ₹{p.price}</span>
-                          </div>
-                        </div>
-                      ))}
-                      <div className="navbar-search-all" onClick={() => { navigate('/home'); setSearchOpen(false); }}>
-                        🔍 View all pizzas →
-                      </div>
-                    </div>
-                  )}
-                  {searchTerm && results.length === 0 && (
-                    <div className="navbar-search-results">
-                      <div className="navbar-search-empty">😕 No pizza found</div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <button className="navbar-search-btn" onClick={() => setSearchOpen(true)}>🔍</button>
-              )}
-            </div>
+          {/* Logo */}
+          <Link to={user ? '/home' : '/'} className="ht-logo" aria-label="HeatTreat Pizza home">
+            <span className="ht-logo-emoji">🍕</span>
+            <span className="ht-logo-text">Heat<b>Treat</b></span>
+          </Link>
 
-            {/* Cart */}
-            <Link to="/cart" className="navbar-cart">
-              🛒 Cart
-              {cartCount > 0 && <span className="cart-badge">{cartCount}</span>}
+          {/* Delivery location chip */}
+          {user && (
+            <Link to="/profile" className="ht-location" title="Delivery address badalne ke liye click karo">
+              <span>📍</span>
+              <span className="ht-location-text">
+                <small>Deliver to</small>
+                <strong>{addressShort || 'Set location'}</strong>
+              </span>
+              <span className="ht-caret">▾</span>
             </Link>
+          )}
 
-            {/* Admin */}
-            {user?.role === 'admin' && (
-              <Link to="/admin-dashboard" className="admin-link">⚙️ Admin</Link>
-            )}
+          {/* Desktop links */}
+          <nav className="ht-links" aria-label="Main navigation">
+            {links.map((l) => (
+              <NavLink key={l.to} to={l.to} end className={linkClass}>{l.label}</NavLink>
+            ))}
+          </nav>
 
-            {/* Account Dropdown */}
-            <div className="account-menu-wrapper" ref={menuRef}>
-              <button className="navbar-avatar" onClick={() => setMenuOpen(p => !p)}>
-                {(user?.name || user?.username || 'U')[0].toUpperCase()}
-              </button>
+          {/* Search (logged-in users) */}
+          {user && (
+            <div className="ht-search" ref={searchRef}>
+              <span className="ht-search-icon">🔍</span>
+              <input
+                type="text"
+                value={query}
+                placeholder="Search pizzas, Veg, Spicy..."
+                aria-label="Search pizzas"
+                onFocus={() => setSearchOpen(true)}
+                onChange={(e) => { setQuery(e.target.value); setSearchOpen(true); setActiveIdx(-1); }}
+                onKeyDown={onSearchKey}
+              />
+              {query && <button className="ht-search-clear" aria-label="Clear" onClick={resetSearch}>✕</button>}
 
-              {menuOpen && (
-                <div className="account-dropdown">
-                  <div className="dropdown-user">
-                    👤 {user?.name || user?.username || 'User'}
-                    {user?.role === 'admin' && <span className="admin-badge">Admin</span>}
-                  </div>
-                  <hr className="dropdown-divider" />
-                  <div className="dropdown-item" onClick={() => go('/home')}>🍕 Menu</div>
-                  <div className="dropdown-item" onClick={() => go('/cart')}>
-                    🛒 Cart {cartCount > 0 && `(${cartCount})`}
-                  </div>
-                  <div className="dropdown-item" onClick={() => go('/story')}>📖 Our Story</div>
-                  <div className="dropdown-item" onClick={() => go('/contact')}>📞 Contact</div>
-                  {user?.role === 'admin' && (
-                    <div className="dropdown-item" onClick={() => go('/admin-dashboard')}>⚙️ Admin Dashboard</div>
+              {searchOpen && query.trim() && (
+                <div className="ht-search-panel">
+                  {results.length > 0 ? (
+                    <>
+                      {results.map((p, i) => (
+                        <button
+                          key={p.id}
+                          className={`ht-search-item${i === activeIdx ? ' active' : ''}`}
+                          onMouseEnter={() => setActiveIdx(i)}
+                          onClick={() => openPizza(p)}
+                        >
+                          <img src={p.image} alt="" onError={(e) => { e.target.onerror = null; e.target.src = '/pizzas/1.jpeg'; }} />
+                          <span className="ht-search-info">
+                            <strong>{p.name}</strong>
+                            <small>{p.category}</small>
+                          </span>
+                          <span className="ht-search-price">₹{p.price}</span>
+                        </button>
+                      ))}
+                      <button className="ht-search-all" onClick={submitSearch}>
+                        See all results for “{query.trim()}” →
+                      </button>
+                    </>
+                  ) : (
+                    <div className="ht-search-empty">😕 Koi pizza nahi mila</div>
                   )}
-                  <hr className="dropdown-divider" />
-                  <div className="dropdown-item logout-item" onClick={handleLogout}>🚪 Logout</div>
                 </div>
               )}
             </div>
-          </>
-        )}
-      </nav>
-    </header>
+          )}
+
+          {/* Right actions */}
+          <div className="ht-actions">
+            {user ? (
+              <>
+                <Link to="/cart" className="ht-cart" aria-label={`Cart, ${cartCount} items`}>
+                  <span className="ht-cart-icon">🛒</span>
+                  <span className="ht-cart-label">Cart</span>
+                  {cartCount > 0 && <span className="ht-badge">{cartCount > 99 ? '99+' : cartCount}</span>}
+                </Link>
+
+                <div className="ht-account" ref={menuRef}>
+                  <button
+                    className="ht-avatar-btn"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    onClick={() => setMenuOpen((o) => !o)}
+                  >
+                    <span className="ht-avatar">{initial}</span>
+                    <span className="ht-account-name">{name}</span>
+                    <span className="ht-caret">▾</span>
+                  </button>
+
+                  {menuOpen && (
+                    <div className="ht-dropdown" role="menu">
+                      <div className="ht-dd-user">
+                        <span className="ht-avatar lg">{initial}</span>
+                        <div>
+                          <strong>{name} {isAdmin && <em className="ht-admin-tag">Admin</em>}</strong>
+                          {user?.email && <small>{user.email}</small>}
+                        </div>
+                      </div>
+
+                      <Link to="/profile"   className="ht-dd-item" role="menuitem">👤 My Profile</Link>
+                      <Link to="/my-orders" className="ht-dd-item" role="menuitem">📦 My Orders</Link>
+                      <Link to="/cart"      className="ht-dd-item" role="menuitem">
+                        🛒 Cart {cartCount > 0 && <span className="ht-dd-count">{cartCount}</span>}
+                      </Link>
+
+                      {isAdmin && (
+                        <>
+                          <div className="ht-dd-sep" />
+                          <div className="ht-dd-label">Admin</div>
+                          {ADMIN_LINKS.map((l) => (
+                            <Link key={l.to} to={l.to} className="ht-dd-item" role="menuitem">{l.icon} {l.label}</Link>
+                          ))}
+                        </>
+                      )}
+
+                      <div className="ht-dd-sep" />
+                      <button className="ht-dd-item danger" role="menuitem" onClick={handleLogout}>🚪 Logout</button>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <Link to="/login" className="ht-btn ghost">Log in</Link>
+                <Link to="/login" className="ht-btn solid">Sign up</Link>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* ── Mobile drawer ── */}
+      <div className={`ht-overlay${drawerOpen ? ' show' : ''}`} onClick={() => setDrawerOpen(false)} />
+      <aside className={`ht-drawer${drawerOpen ? ' open' : ''}`} aria-hidden={!drawerOpen}>
+        <div className="ht-drawer-head">
+          {user ? (
+            <div className="ht-drawer-user">
+              <span className="ht-avatar lg">{initial}</span>
+              <div>
+                <strong>{name}</strong>
+                <small>{user?.email || (isAdmin ? 'Admin' : 'Welcome back!')}</small>
+              </div>
+            </div>
+          ) : (
+            <div className="ht-drawer-user">
+              <span className="ht-avatar lg">🍕</span>
+              <div><strong>Welcome!</strong><small>Login karke order karo</small></div>
+            </div>
+          )}
+          <button className="ht-icon-btn" aria-label="Close menu" onClick={() => setDrawerOpen(false)}>✕</button>
+        </div>
+
+        <nav className="ht-drawer-links">
+          {links.map((l) => (
+            <NavLink key={l.to} to={l.to} end className={drawerClass}>
+              <span>{l.icon}</span>{l.label}
+            </NavLink>
+          ))}
+          {user && (
+            <>
+              <NavLink to="/cart" className={drawerClass}>
+                <span>🛒</span>Cart {cartCount > 0 && <b className="ht-dd-count">{cartCount}</b>}
+              </NavLink>
+              <NavLink to="/profile" className={drawerClass}><span>👤</span>My Profile</NavLink>
+            </>
+          )}
+          {isAdmin && (
+            <>
+              <div className="ht-dd-label">Admin</div>
+              {ADMIN_LINKS.map((l) => (
+                <NavLink key={l.to} to={l.to} className={drawerClass}><span>{l.icon}</span>{l.label}</NavLink>
+              ))}
+            </>
+          )}
+        </nav>
+
+        <div className="ht-drawer-foot">
+          {user ? (
+            <button className="ht-btn ghost block" onClick={handleLogout}>🚪 Logout</button>
+          ) : (
+            <Link to="/login" className="ht-btn solid block">Login / Sign up</Link>
+          )}
+        </div>
+      </aside>
+
+      {/* ── Mobile bottom tab bar (logged-in) ── */}
+      {user && (
+        <nav className="ht-tabbar" aria-label="Quick navigation">
+          <NavLink to="/home"      className={tabClass}><span>🍕</span>Menu</NavLink>
+          <NavLink to="/my-orders" className={tabClass}><span>📦</span>Orders</NavLink>
+          <NavLink to="/cart"      className={tabClass}>
+            <span className="ht-tab-cart">🛒{cartCount > 0 && <i className="ht-badge">{cartCount > 99 ? '99+' : cartCount}</i>}</span>Cart
+          </NavLink>
+          <NavLink to="/profile"   className={tabClass}><span>👤</span>Profile</NavLink>
+        </nav>
+      )}
+    </>
   );
 }
