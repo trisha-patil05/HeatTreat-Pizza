@@ -23,15 +23,23 @@ if (!process.env.JWT_SECRET) {
 // ✅ Allow both local dev and deployed frontend
 const allowedOrigins = [
   "http://localhost:3000",
-  "https://heat-treat-pizza.vercel.app"
+  "https://heat-treat-pizza.vercel.app",
+  // Custom domain / extra URL baad me chahiye to Render me ALLOWED_ORIGINS=https://a.com,https://b.com set karo
+  ...(process.env.ALLOWED_ORIGINS || "").split(",").map((o) => o.trim()).filter(Boolean),
 ];
+
+// Vercel har deploy par naya URL deta hai (preview / branch deployments), jaise:
+//   heat-treat-pizza-ku8i3k990-trisha-patil05s-projects.vercel.app
+// Sirf isi project aur isi Vercel team (trisha-patil05s-projects) ke URLs allowed hain.
+const vercelPreviewRe = /^https:\/\/heat-treat-pizza(-[a-z0-9-]+)?-trisha-patil05s-projects\.vercel\.app$/;
+const isAllowedOrigin = (origin) => allowedOrigins.includes(origin) || vercelPreviewRe.test(origin);
 
 // ✅ CORS sabse pehle — taaki 429 (rate-limit) jaise errors me bhi CORS headers aayein
 app.use(cors({
   origin: function (origin, callback) {
     // Postman / mobile apps (no origin) allowed
     if (!origin) return callback(null, true);
-    if (allowedOrigins.includes(origin)) return callback(null, true);
+    if (isAllowedOrigin(origin)) return callback(null, true);
     return callback(new Error("CORS: Origin not allowed - " + origin), false);
   },
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
