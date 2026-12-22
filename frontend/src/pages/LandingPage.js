@@ -1,91 +1,165 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import api from "../api/client";
+import { useAuth } from "../context/AuthContext";
+import { pizzas } from "../data/pizzas";
+// import SpinWheel from "../components/SpinWheel"; // 👈 SpinWheel.jsx check karne ke baad uncomment karo (neeche bhi 1 line hai)
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Landing ke saare pizzas ab menu (data/pizzas.js) se aate hain — naam, price, photo sab same
+const byId = (id) => pizzas.find((p) => p.id === id);
+
+const MOODS = {
+  cheesy:  { label: "🧀 Cheesy",  ids: [7, 1, 14, 21] },
+  spicy:   { label: "🌶 Spicy",   ids: [5, 8, 11, 15] },
+  tangy:   { label: "🍅 Tangy",   ids: [4, 19, 3, 6]  },
+  garlicy: { label: "🧄 Garlicy", ids: [18, 12, 10, 24] },
+};
+const POPULAR_IDS = [7, 5, 1, 4, 15, 18, 10, 11];
+const CHEFS_PICK_ID = 5;
+
+const CITIES = {
+  Surat:     ["Main Branch", "Central Mall"],
+  Ahmedabad: ["Main Branch"],
+  Indore:    ["Main Branch"],
+  Mumbai:    ["Main Branch"],
+};
+
+const TESTIMONIALS = [
+  { text: "Best pizza in town! Crust was perfect and delivery was quick!", name: "Riya Shah"   },
+  { text: "Love their Peri Peri flavor! Totally recommend HeatTreat!",    name: "Aryan Mehta" },
+];
+
+const FEATURES = [
+  { icon: "📍", title: "Select Location",    desc: "Choose your city and nearest HeatTreat outlet."      },
+  { icon: "🍕", title: "Choose Your Pizza",  desc: "Pick from classic, spicy, or chef's special pizzas." },
+  { icon: "🧀", title: "Customize Toppings", desc: "Add cheese, veggies, sauces and make it perfect."    },
+  { icon: "💳", title: "Easy Checkout",      desc: "Cash on delivery, card or UPI — your choice."        },
+  { icon: "🔥", title: "Freshly Baked",      desc: "Your pizza is prepared hot and fresh by our chefs."  },
+  { icon: "🛵", title: "Delivered Fast",     desc: "Cheesy, hot and delicious at your doorstep."         },
+];
+
+const loadSavedLocation = () => {
+  try { return JSON.parse(localStorage.getItem("ht_location")) || {}; }
+  catch { return {}; }
+};
 
 export default function LandingPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+
+  const saved = loadSavedLocation();
+  const [city,   setCity]   = useState(CITIES[saved.city] ? saved.city : "");
+  const [outlet, setOutlet] = useState(saved.outlet || "");
+
   const [selectedMood, setSelectedMood] = useState("");
   const [email, setEmail]               = useState("");
+  const [subscribing, setSubscribing]   = useState(false);
   const [subscribed, setSubscribed]     = useState(false);
-  const [toast, setToast]               = useState("");
+  const [toast, setToast]               = useState(null); // { text, type }
   const [menuOpen, setMenuOpen]         = useState(false);
 
-  const popularPizzas = [
-    { name: "Cheese Burst",    price: "₹299", img: "/pizzas/29.jpg",  mood: "cheesy"  },
-    { name: "Peri Peri Veg",   price: "₹349", img: "/pizzas/30.jpg",  mood: "spicy"   },
-    { name: "Paneer Tandoori", price: "₹399", img: "/pizzas/31.jpg",  mood: "tangy"   },
-    { name: "Garlic Lovers",   price: "₹369", img: "/pizzas/32.jpg",  mood: "garlicy" },
-    { name: "Margherita",      price: "₹279", img: "/pizzas/1.jpeg",  mood: "cheesy"  },
-  ];
+  const toastTimer = useRef(null);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  const testimonials = [
-    { text: "Best pizza in town! Crust was perfect and delivery was quick!", name: "Riya Shah"   },
-    { text: "Love their Peri Peri flavor! Totally recommend HeatTreat!",    name: "Aryan Mehta" },
-  ];
+  const showToast = (text, type = "success") => {
+    clearTimeout(toastTimer.current);
+    setToast({ text, type });
+    toastTimer.current = setTimeout(() => setToast(null), 3000);
+  };
 
-  const filteredPizzas = selectedMood === ""
-    ? popularPizzas
-    : popularPizzas.filter((pizza) => pizza.mood === selectedMood);
-
-  const observerRef = useRef(null);
+  // ── Scroll animations ──
   useEffect(() => {
-    observerRef.current = new IntersectionObserver(
-      (entries) => entries.forEach((entry) => {
-        if (entry.isIntersecting) entry.target.classList.add("visible");
-      }),
+    const observer = new IntersectionObserver(
+      (entries) => entries.forEach((e) => { if (e.isIntersecting) e.target.classList.add("visible"); }),
       { threshold: 0.15 }
     );
-    document.querySelectorAll(".animate-section").forEach((el) => observerRef.current.observe(el));
-    return () => observerRef.current?.disconnect();
+    document.querySelectorAll(".animate-section").forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
   }, []);
 
-  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(""), 3000); };
+  // ── Navigation helpers (login-aware) ──
+  const goMenu = () =>
+    user ? navigate("/home") : navigate("/login", { state: { from: "/home" } });
 
-  const handleNewsletter = (e) => {
+  const goPizza = (id) =>
+    user ? navigate(`/pizza/${id}`) : navigate("/login", { state: { from: `/pizza/${id}` } });
+
+  // ── Location picker (ab kaam karta hai — choice save hoti hai) ──
+  const handleCity = (e) => {
+    const c = e.target.value;
+    setCity(c);
+    const first = c ? CITIES[c][0] : "";
+    setOutlet(first);
+    localStorage.setItem("ht_location", JSON.stringify({ city: c, outlet: first }));
+  };
+  const handleOutlet = (e) => {
+    setOutlet(e.target.value);
+    localStorage.setItem("ht_location", JSON.stringify({ city, outlet: e.target.value }));
+  };
+
+  // ── Pizzas to show ──
+  const visibleIds = selectedMood ? MOODS[selectedMood].ids : POPULAR_IDS;
+  const visiblePizzas = visibleIds.map(byId).filter(Boolean);
+  const chefsPick = byId(CHEFS_PICK_ID);
+
+  // ── Newsletter (backend se save hota hai) ──
+  const handleNewsletter = async (e) => {
     e.preventDefault();
-    if (!email) return;
-    setSubscribed(true);
-    showToast("🎉 Subscribed successfully!");
-    setEmail("");
+    const value = email.trim();
+    if (!EMAIL_RE.test(value)) return showToast("Valid email address daalo", "error");
+    setSubscribing(true);
+    try {
+      await api.post("/newsletter/subscribe", { email: value });
+      setSubscribed(true);
+      setEmail("");
+      showToast("🎉 Subscribed successfully!");
+    } catch (err) {
+      showToast(err.response?.data?.message || "Subscribe nahi ho paya. Thodi der baad try karo.", "error");
+    } finally {
+      setSubscribing(false);
+    }
   };
 
   return (
     <div className="landing-container">
 
-      {toast && <div className="toast">{toast}</div>}
+      {toast && <div className={`landing-toast ${toast.type}`} role="status">{toast.text}</div>}
 
       {/* ✅ LANDING NAVBAR */}
       <header className="landing-navbar">
-        <h1 className="landing-logo" onClick={() => navigate("/")}>
+        <h1 className="landing-logo" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
           🍕 HeatTreat Pizza
         </h1>
 
-        {/* Desktop links */}
         <nav className="landing-nav-links">
           <Link to="/story">Our Story</Link>
           <Link to="/contact">Contact</Link>
-          <button className="landing-login-btn" onClick={() => navigate("/login")}>
-            Login
-          </button>
+          {user ? (
+            <button className="landing-login-btn" onClick={() => navigate("/home")}>🍕 Go to Menu</button>
+          ) : (
+            <button className="landing-login-btn" onClick={() => navigate("/login")}>Login</button>
+          )}
         </nav>
 
-        {/* Mobile hamburger */}
         <button
           className="landing-hamburger"
-          onClick={() => setMenuOpen(!menuOpen)}
+          aria-label="Toggle menu"
+          onClick={() => setMenuOpen((o) => !o)}
         >
           {menuOpen ? "✕" : "☰"}
         </button>
 
-        {/* Mobile dropdown */}
         {menuOpen && (
           <div className="landing-mobile-menu">
             <Link to="/story"   onClick={() => setMenuOpen(false)}>Our Story</Link>
             <Link to="/contact" onClick={() => setMenuOpen(false)}>Contact</Link>
             <button
               className="landing-login-btn"
-              onClick={() => { navigate("/login"); setMenuOpen(false); }}
+              onClick={() => { navigate(user ? "/home" : "/login"); setMenuOpen(false); }}
             >
-              Login
+              {user ? "🍕 Go to Menu" : "Login"}
             </button>
           </div>
         )}
@@ -99,24 +173,28 @@ export default function LandingPage() {
         <div className="hero-content animate-hero">
           <h2 className="hero-title">Hot. Fresh. Loaded.</h2>
           <p className="hero-subtitle">
-            Build your perfect pizza and get it delivered hot from HeatTreat.
+            {user
+              ? `Welcome back${user.name || user.username ? `, ${user.name || user.username}` : ""}! Your next pizza is one tap away.`
+              : "Build your perfect pizza and get it delivered hot from HeatTreat."}
           </p>
+
           <div className="search-box">
-            <select>
-              <option>Select City</option>
-              <option>Surat</option>
-              <option>Ahmedabad</option>
-              <option>Indore</option>
+            <select value={city} onChange={handleCity} aria-label="Select city">
+              <option value="">Select City</option>
+              {Object.keys(CITIES).map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
-            <select>
-              <option>Select Outlet</option>
-              <option>Main Branch</option>
-              <option>Central Mall</option>
+            <select value={outlet} onChange={handleOutlet} disabled={!city} aria-label="Select outlet">
+              <option value="">{city ? "Select Outlet" : "Select city first"}</option>
+              {(CITIES[city] || []).map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
-            <button className="find-food-btn" onClick={() => navigate("/login")}>
-              Explore Menu
+            <button className="find-food-btn" onClick={goMenu}>
+              {user ? "Go to Menu" : "Explore Menu"}
             </button>
           </div>
+
+          {city && outlet && (
+            <p className="hero-location-note">📍 Delivering from {outlet}, {city}</p>
+          )}
         </div>
       </section>
 
@@ -124,15 +202,8 @@ export default function LandingPage() {
       <section className="features animate-section">
         <h3>From Oven to Your Door</h3>
         <div className="feature-grid">
-          {[
-            { icon: "📍", title: "Select Location",    desc: "Choose your city and nearest HeatTreat outlet."     },
-            { icon: "🍕", title: "Choose Your Pizza",  desc: "Pick from classic, spicy, or chef's special pizzas." },
-            { icon: "🧀", title: "Customize Toppings", desc: "Add cheese, veggies, sauces and make it perfect."    },
-            { icon: "💳", title: "Pay Securely",       desc: "Fast and safe payment with all digital methods."     },
-            { icon: "🔥", title: "Freshly Baked",      desc: "Your pizza is prepared hot and fresh by our chefs."  },
-            { icon: "🛵", title: "Delivered Fast",     desc: "Cheesy, hot and delicious at your doorstep."         },
-          ].map((f, i) => (
-            <div className="feature-card" key={i}>
+          {FEATURES.map((f) => (
+            <div className="feature-card" key={f.title}>
               <span>{f.icon}</span>
               <h4>{f.title}</h4>
               <p>{f.desc}</p>
@@ -145,38 +216,47 @@ export default function LandingPage() {
       <section className="popular-mood animate-section" id="menu">
         <h3>Choose Your Craving 😋</h3>
         <div className="mood-buttons">
-          {["cheesy", "spicy", "tangy", "garlicy"].map((mood) => (
+          {Object.entries(MOODS).map(([key, m]) => (
             <button
-              key={mood}
-              onClick={() => setSelectedMood(mood)}
-              className={selectedMood === mood ? "active" : ""}
+              key={key}
+              onClick={() => setSelectedMood(selectedMood === key ? "" : key)}
+              className={selectedMood === key ? "active" : ""}
             >
-              {mood === "cheesy" ? "🧀 Cheesy" : mood === "spicy" ? "🌶 Spicy" : mood === "tangy" ? "🍅 Tangy" : "🧄 Garlicy"}
+              {m.label}
             </button>
           ))}
           <button onClick={() => setSelectedMood("")} className={selectedMood === "" ? "active" : ""}>
-            Show All
+            Popular
           </button>
         </div>
 
-        <div className="featured-banner">
-          <h4>⭐ Chef's Pick</h4>
-          <p>Try our signature Paneer Tandoori with smoky sauce and extra cheese.</p>
-        </div>
+        {chefsPick && (
+          <div className="featured-banner">
+            <h4>⭐ Chef's Pick</h4>
+            <p>
+              Try our signature {chefsPick.name} — {chefsPick.desc} Starting at ₹{chefsPick.price}.
+            </p>
+          </div>
+        )}
 
         <div className="pizza-grid">
-          {filteredPizzas.map((pizza, i) => (
+          {visiblePizzas.map((pizza, i) => (
             <div
-              key={i}
+              key={pizza.id}
               className={`pizza-card ${i === 0 ? "featured-card" : ""}`}
-              onClick={() => navigate("/login")}
+              onClick={() => goPizza(pizza.id)}
             >
-              <img src={pizza.img} alt={pizza.name} />
+              <img
+                src={pizza.image}
+                alt={pizza.name}
+                loading="lazy"
+                onError={(e) => { e.target.onerror = null; e.target.src = "/pizzas/1.jpeg"; }}
+              />
               <h4>{pizza.name}</h4>
-              <p>{pizza.price}</p>
+              <p>₹{pizza.price}</p>
               <button
                 className="order-btn"
-                onClick={(e) => { e.stopPropagation(); navigate("/login"); }}
+                onClick={(e) => { e.stopPropagation(); goPizza(pizza.id); }}
               >
                 Order Now
               </button>
@@ -189,8 +269,8 @@ export default function LandingPage() {
       <section className="testimonials animate-section">
         <h3>Loved by Pizza Fans ❤️</h3>
         <div className="review-grid">
-          {testimonials.map((review, i) => (
-            <div key={i} className="review">
+          {TESTIMONIALS.map((review) => (
+            <div key={review.name} className="review">
               <p>"{review.text}"</p>
               <h5>– {review.name}</h5>
             </div>
@@ -202,19 +282,23 @@ export default function LandingPage() {
       <section className="newsletter-section animate-section">
         <div className="newsletter-box">
           <h3>🍕 Get Exclusive Deals!</h3>
-          <p>Subscribe to our newsletter and get 10% off your first order.</p>
+          <p>Subscribe to our newsletter for offers and new pizza launches.</p>
           {subscribed ? (
-            <p className="subscribed-msg">✅ You're subscribed! Check your inbox soon.</p>
+            <p className="subscribed-msg">✅ You're subscribed! Thanks for joining.</p>
           ) : (
-            <form className="newsletter-form" onSubmit={handleNewsletter}>
+            <form className="newsletter-form" onSubmit={handleNewsletter} noValidate>
               <input
                 type="email"
                 placeholder="Enter your email"
+                aria-label="Email address"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                disabled={subscribing}
                 required
               />
-              <button type="submit">Subscribe</button>
+              <button type="submit" disabled={subscribing}>
+                {subscribing ? "Subscribing..." : "Subscribe"}
+              </button>
             </form>
           )}
         </div>
@@ -229,6 +313,7 @@ export default function LandingPage() {
               <ul>
                 <li><Link to="/story">Our Story</Link></li>
                 <li><Link to="/contact">Contact Us</Link></li>
+                <li><Link to={user ? "/home" : "/login"}>{user ? "Menu" : "Login / Register"}</Link></li>
               </ul>
             </div>
             <div className="footer-section">
@@ -241,16 +326,18 @@ export default function LandingPage() {
             <div className="footer-section">
               <h4>Delivery Cities</h4>
               <ul>
-                <li>Surat</li><li>Ahmedabad</li><li>Indore</li><li>Mumbai</li>
+                {Object.keys(CITIES).map((c) => <li key={c}>{c}</li>)}
               </ul>
             </div>
           </div>
           <div className="footer-bottom">
-            <p>© 2025 HeatTreat Pizza — Made with ❤️ & 🍕</p>
+            <p>© {new Date().getFullYear()} HeatTreat Pizza — Made with ❤️ & 🍕</p>
           </div>
         </div>
       </footer>
 
+      {/* 🎡 Spin the Wheel popup — SpinWheel.jsx ka import upar uncomment karke ye line bhi uncomment karo */}
+      {/* {!user && <SpinWheel />} */}
     </div>
   );
 }

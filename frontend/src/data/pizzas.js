@@ -47,3 +47,24 @@ export const pizzas = [
   { id: 27, name: 'Vegan Delight',          price: 240, category: 'Veg',            image: '/pizzas/27.jpeg',    desc: 'Plant-based toppings with vegan cheese on herb base.' },
   { id: 28, name: 'Spinach and Artichoke',  price: 270, category: 'Veg',            image: '/pizzas/28.jpg',     desc: 'Creamy spinach artichoke dip spread with melted cheese.' },
 ];
+
+// ── Delivery fee (backend/data/menu.js ke SAME rakhna) ──
+// Fee hatani ho to DELIVERY_FEE = 0 kar do (free-delivery bar apne aap chhup jaayega)
+export const DELIVERY_FEE        = 40;
+export const FREE_DELIVERY_ABOVE = 499;
+export const calcDeliveryFee = (subtotal) =>
+  DELIVERY_FEE === 0 || subtotal <= 0 || subtotal >= FREE_DELIVERY_ABOVE ? 0 : DELIVERY_FEE;
+
+// ── Drinks (ab paid hain) ──
+export const DRINK_PRICES = { None: 0, Coke: 40, Pepsi: 40, Sprite: 40, Water: 20, Lemonade: 50 };
+
+export const MAX_QTY = 20;
+
+// ── Build Your Own pizza ──
+export const CUSTOM_BASE_PRICE   = 250;
+export const CUSTOM_CRUST_PRICES = { 'Thin Crust': 0, 'Thick Crust': 20, 'Stuffed Crust': 50 };
+export const CUSTOM_TOPPINGS     = ['Extra Cheese', 'Mushrooms', 'Olives', 'Jalapeños', 'Corn', 'Onions', 'Bell Peppers'];
+
+// Custom pizza ki photo (chhota SVG — backend image field 300 char tak hi rakhta hai)
+export const CUSTOM_PIZZA_IMAGE =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' fill='%231a1a1a'/><text x='32' y='46' font-size='40' text-anchor='middle'>🍕</text></svg>";

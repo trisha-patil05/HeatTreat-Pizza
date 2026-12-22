@@ -1,8 +1,11 @@
-import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
-import { CRUST_PRICES, SIZE_PRICES, TOPPING_PRICE, makeItemId, pizzas } from '../data/pizzas';
+import {
+  CRUST_PRICES, DRINK_PRICES, MAX_QTY, SIZE_PRICES, TOPPING_PRICE,
+  getTags, makeItemId, pizzas,
+} from '../data/pizzas';
 
 const SIZES    = ['Small', 'Medium', 'Large'];
 const CRUSTS   = ['Thin', 'Thick', 'Stuffed'];
@@ -10,8 +13,15 @@ const SAUCES   = ['Tomato', 'BBQ', 'White', 'Pesto'];
 const TOPPINGS = ['Extra Cheese', 'Olives', 'Mushrooms', 'Jalapeños', 'Corn', 'Onions'];
 const DRINKS   = ['None', 'Coke', 'Pepsi', 'Sprite', 'Water'];
 
+const imgFallback = (e) => { e.target.onerror = null; e.target.src = '/pizzas/1.jpeg'; };
+
+// Route badalne par (related pizza click) state reset ho — isliye key={id}
 export default function PizzaDetails() {
-  const { id }   = useParams();
+  const { id } = useParams();
+  return <PizzaDetailsInner key={id} id={id} />;
+}
+
+function PizzaDetailsInner({ id }) {
   const navigate = useNavigate();
   const { addToCart } = useCart();
   const { showToast } = useToast();
@@ -23,7 +33,28 @@ export default function PizzaDetails() {
   const [sauce,    setSauce]    = useState('Tomato');
   const [toppings, setToppings] = useState([]);
   const [drink,    setDrink]    = useState('None');
+  const [qty,      setQty]      = useState(1);
   const [added,    setAdded]    = useState(false);
+
+  useEffect(() => { window.scrollTo({ top: 0 }); }, []);
+
+  // Related: same diet (veg / non-veg) + zyada shared tags wale pehle
+  const related = useMemo(() => {
+    if (!pizza) return [];
+    const mine = getTags(pizza);
+    const myDiet = mine.includes('non-veg') ? 'non-veg' : 'veg';
+    return pizzas
+      .filter((p) => p.id !== pizza.id)
+      .map((p) => {
+        const tags = getTags(p);
+        const diet = tags.includes('non-veg') ? 'non-veg' : 'veg';
+        const shared = tags.filter((t) => mine.includes(t)).length;
+        return { p, score: (diet === myDiet ? 10 : 0) + shared, gap: Math.abs(p.price - pizza.price) };
+      })
+      .sort((a, b) => b.score - a.score || a.gap - b.gap)
+      .slice(0, 4)
+      .map((x) => x.p);
+  }, [pizza]);
 
   if (!pizza) return (
     <div className="pizza-details-page">
@@ -34,33 +65,42 @@ export default function PizzaDetails() {
     </div>
   );
 
+  const tags    = getTags(pizza);
+  const isVeg   = tags.includes('veg');
+  const isSpicy = tags.includes('spicy');
+
   const toggleTopping = (t) =>
     setToppings((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
 
-  // ✅ Toppings ka paisa ab total me judta hai
-  const totalPrice =
-    pizza.price + SIZE_PRICES[size] + CRUST_PRICES[crust] + toppings.length * TOPPING_PRICE;
+  // ── Price breakdown ──
+  const sizeCost    = SIZE_PRICES[size];
+  const crustCost   = CRUST_PRICES[crust];
+  const toppingCost = toppings.length * TOPPING_PRICE;
+  const drinkCost   = DRINK_PRICES[drink];
+  const unitPrice   = pizza.price + sizeCost + crustCost + toppingCost + drinkCost;
+  const totalPrice  = unitPrice * qty;
 
   const handleAddToCart = () => {
-    addToCart({
+    const item = {
       id: makeItemId({ id: pizza.id, size, crust, sauce, toppings, drink }),
       name: pizza.name,
-      price: totalPrice,
+      price: unitPrice,
       image: pizza.image,
       size, crust, sauce, toppings, drink,
-    });
-    showToast(`${pizza.name} cart me add ho gaya 🍕`, 'success');
+    };
+    for (let i = 0; i < qty; i += 1) addToCart(item);
+    showToast(`${qty} × ${pizza.name} cart me add ho gaya 🍕`, 'success');
     setAdded(true);
-    setTimeout(() => setAdded(false), 2000);
+    setTimeout(() => setAdded(false), 2500);
   };
 
-  const optionGroup = (label, options, selected, onPick, prices, multi = false) => (
+  const optionGroup = (label, options, selected, onPick, priceFor, multi = false) => (
     <div className="pizza-option-group">
       <span className="pizza-option-label">{label}</span>
       <div className="pizza-options">
         {options.map((o) => {
           const isSel = multi ? selected.includes(o) : selected === o;
-          const extra = prices ? prices[o] : multi ? TOPPING_PRICE : 0;
+          const extra = priceFor ? priceFor(o) : 0;
           return (
             <button
               key={o}
@@ -75,38 +115,96 @@ export default function PizzaDetails() {
     </div>
   );
 
+  const Row = ({ label, amount, muted }) => (
+    <div className={`pd-row${muted ? ' muted' : ''}`}>
+      <span>{label}</span>
+      <span>{amount > 0 ? `₹${amount}` : 'Included'}</span>
+    </div>
+  );
+
   return (
     <div className="pizza-details-page">
       <div className="pizza-details-container">
 
-        <div>
-          <img src={pizza.image} alt={pizza.name} className="pizza-details-image" />
+        {/* Image */}
+        <div className="pd-image-wrap">
+          <img src={pizza.image} alt={pizza.name} className="pizza-details-image" onError={imgFallback} />
+          <span className={`hm-diet ${isVeg ? 'veg' : 'nonveg'}`} title={isVeg ? 'Vegetarian' : 'Non-Vegetarian'}><i /></span>
+          {isSpicy && <span className="hm-spicy">🌶️ Spicy</span>}
         </div>
 
+        {/* Info */}
         <div className="pizza-details-info">
           <h2>{pizza.name}</h2>
-          <p style={{ color: '#bbb', fontSize: '14px', marginBottom: '16px', lineHeight: '1.6' }}>
-            {pizza.desc}
-          </p>
-          <p className="pizza-details-price">₹{totalPrice}</p>
-          <p style={{ color: '#888', fontSize: '12px', marginBottom: '20px' }}>
-            Category: {pizza.category}
+          <p className="pd-desc">{pizza.desc}</p>
+          <div className="pd-tags">
+            {pizza.category.split(',').map((c) => <span key={c.trim()}>{c.trim()}</span>)}
+          </div>
+
+          <p className="pizza-details-price">
+            ₹{unitPrice} <small>per pizza</small>
           </p>
 
-          {optionGroup('Size', SIZES, size, setSize, SIZE_PRICES)}
-          {optionGroup('Crust', CRUSTS, crust, setCrust, CRUST_PRICES)}
+          {optionGroup('Size', SIZES, size, setSize, (s) => SIZE_PRICES[s])}
+          {optionGroup('Crust', CRUSTS, crust, setCrust, (c) => CRUST_PRICES[c])}
           {optionGroup('Sauce', SAUCES, sauce, setSauce)}
-          {optionGroup('Extra Toppings', TOPPINGS, toppings, toggleTopping, null, true)}
-          {optionGroup('Add a Drink', DRINKS, drink, setDrink)}
+          {optionGroup('Extra Toppings', TOPPINGS, toppings, toggleTopping, () => TOPPING_PRICE, true)}
+          {optionGroup('Add a Drink', DRINKS, drink, setDrink, (d) => DRINK_PRICES[d])}
 
-          <div style={{ display: 'flex', gap: '12px', marginTop: '24px', flexWrap: 'wrap' }}>
-            <button className="btn-outline" onClick={() => navigate('/home')}>← Back to Menu</button>
-            <button className="btn-primary" style={{ flex: 1 }} onClick={handleAddToCart}>
+          {/* Price breakdown */}
+          <div className="pd-breakdown">
+            <h4>Price Breakdown</h4>
+            <div className="pd-row"><span>{pizza.name} (base)</span><span>₹{pizza.price}</span></div>
+            <Row label={`Size · ${size}`}   amount={sizeCost} muted={sizeCost === 0} />
+            <Row label={`Crust · ${crust}`} amount={crustCost} muted={crustCost === 0} />
+            {toppings.length > 0 && (
+              <div className="pd-row"><span>Toppings ({toppings.length} × ₹{TOPPING_PRICE})</span><span>₹{toppingCost}</span></div>
+            )}
+            {drink !== 'None' && <div className="pd-row"><span>Drink · {drink}</span><span>₹{drinkCost}</span></div>}
+            <div className="pd-row sum"><span>Per pizza</span><span>₹{unitPrice}</span></div>
+            {qty > 1 && <div className="pd-row"><span>Quantity</span><span>× {qty}</span></div>}
+          </div>
+
+          {/* Qty + Add */}
+          <div className="pd-actions">
+            <div className="quantity-box pd-qty" aria-label="Quantity">
+              <button className="qty-btn" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Decrease quantity">−</button>
+              <span className="qty-count">{qty}</span>
+              <button className="qty-btn" onClick={() => setQty((q) => Math.min(MAX_QTY, q + 1))} aria-label="Increase quantity" disabled={qty >= MAX_QTY}>+</button>
+            </div>
+            <button className="btn-primary pd-add" onClick={handleAddToCart}>
               {added ? '✅ Added to Cart!' : `🛒 Add to Cart — ₹${totalPrice}`}
             </button>
           </div>
+
+          <div className="pd-links">
+            <button className="pd-link" onClick={() => navigate('/home')}>← Back to Menu</button>
+            {added && <Link to="/cart" className="pd-link orange">View Cart →</Link>}
+          </div>
         </div>
       </div>
+
+      {/* Related pizzas */}
+      {related.length > 0 && (
+        <section className="pd-related">
+          <h3>You may also like</h3>
+          <div className="pd-related-grid">
+            {related.map((p) => {
+              const veg = getTags(p).includes('veg');
+              return (
+                <button key={p.id} className="pd-related-card" onClick={() => navigate(`/pizza/${p.id}`)}>
+                  <div className="pd-related-img">
+                    <img src={p.image} alt={p.name} loading="lazy" onError={imgFallback} />
+                    <span className={`hm-diet ${veg ? 'veg' : 'nonveg'}`}><i /></span>
+                  </div>
+                  <strong>{p.name}</strong>
+                  <span>₹{p.price}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

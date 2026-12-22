@@ -23,6 +23,7 @@ const ADMIN_LINKS = [
   { to: '/admin-dashboard',      label: 'Admin Dashboard', icon: '⚙️' },
   { to: '/admin/wheel-settings', label: 'Wheel Settings',  icon: '🎡' },
   { to: '/admin/winners',        label: 'Wheel Winners',   icon: '🏆' },
+  { to: '/admin/messages',       label: 'Inbox',           icon: '📬' },
 ];
 
 const linkClass = ({ isActive }) => `ht-link${isActive ? ' active' : ''}`;

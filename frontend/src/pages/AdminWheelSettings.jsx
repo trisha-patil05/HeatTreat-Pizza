@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import api from "../api/client"; // token header yahin se lagta hai
+import AdminNav from "../components/AdminNav";
 import "./AdminWheelSettings.css";
 
 const COLOR_PRESETS = [
@@ -112,6 +113,7 @@ export default function AdminWheelSettings() {
 
   return (
     <div className="aw-page">
+      <AdminNav />
       <div className="aw-header">
         <h1>Wheel Settings</h1>
         <button className="aw-save-btn" onClick={handleSave} disabled={saving}>

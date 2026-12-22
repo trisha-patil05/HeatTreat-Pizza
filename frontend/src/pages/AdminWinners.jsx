@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../api/client"; // token header yahin se lagta hai
+import AdminNav from "../components/AdminNav";
 import "./AdminWinners.css";
 
 const PAGE_SIZE = 20;
@@ -44,6 +45,7 @@ export default function AdminWinners() {
 
   return (
     <div className="awn-page">
+      <AdminNav />
       <h1>Spin Wheel — Winners</h1>
 
       {error && <p style={{ color: "#c0392b", marginBottom: 12 }}>{error}</p>}

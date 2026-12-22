@@ -2,15 +2,41 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
+import {
+  CUSTOM_BASE_PRICE, CUSTOM_CRUST_PRICES, CUSTOM_PIZZA_IMAGE, CUSTOM_TOPPINGS,
+  DRINK_PRICES, MAX_QTY, SIZE_PRICES, TOPPING_PRICE,
+} from '../data/pizzas';
 
-const SIZES    = ['Small', 'Medium', 'Large'];
-const CRUSTS   = ['Thin Crust', 'Thick Crust', 'Stuffed Crust'];
-const TOPPINGS = ['Extra Cheese', 'Mushrooms', 'Olives', 'Jalapeños', 'Corn', 'Onions', 'Bell Peppers'];
-const DRINKS   = ['None', 'Coke', 'Pepsi', 'Sprite', 'Lemonade'];
-const SAUCES   = ['Tomato', 'BBQ', 'Pesto', 'White Sauce'];
+const SIZES  = ['Small', 'Medium', 'Large'];
+const CRUSTS = ['Thin Crust', 'Thick Crust', 'Stuffed Crust'];
+const SAUCES = ['Tomato', 'BBQ', 'Pesto', 'White Sauce'];
+const DRINKS = ['None', 'Coke', 'Pepsi', 'Sprite', 'Lemonade'];
 
-const SIZE_PRICES  = { Small: 0, Medium: 30, Large: 60 };
-const CRUST_PRICES = { 'Thin Crust': 0, 'Thick Crust': 20, 'Stuffed Crust': 50 };
+// Component bahar rakha hai — render ke andar define karne se har baar naya component ban jaata hai
+function OptionGroup({ label, hint, options, selected, onPick, priceFor, multi = false }) {
+  return (
+    <div className="pizza-option-group">
+      <span className="pizza-option-label">{label}{hint && <em className="byo-hint"> · {hint}</em>}</span>
+      <div className="pizza-options">
+        {options.map((opt) => {
+          const isSel = multi ? selected.includes(opt) : selected === opt;
+          const extra = priceFor ? priceFor(opt) : 0;
+          return (
+            <button
+              key={opt}
+              type="button"
+              className={`pizza-option-btn ${isSel ? 'selected' : ''}`}
+              aria-pressed={isSel}
+              onClick={() => onPick(opt)}
+            >
+              {opt}{extra > 0 ? ` +₹${extra}` : ''}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export default function PizzaCart() {
   const navigate = useNavigate();
@@ -25,129 +51,110 @@ export default function PizzaCart() {
   const [qty,      setQty]      = useState(1);
   const [added,    setAdded]    = useState(false);
 
-  const basePrice  = 250;
-  const extraPrice = SIZE_PRICES[size] + CRUST_PRICES[crust] + toppings.length * 20;
-  const unitPrice  = basePrice + extraPrice;
-  const total      = unitPrice * qty;
-
   const toggleTopping = (t) =>
-    setToppings(prev => prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t]);
+    setToppings((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
 
- 
-const handleAddToCart = () => {
-  const item = {
-    id: `custom-${size}-${crust}-${Date.now()}`,
-    name: `Custom Pizza (${size})`,
-    price: unitPrice,
-    image: '/pizzas/1.jpeg',
-    size,
-    crust,
-    sauce,
-    toppings,
-    drink,
+  // ── Price (backend/data/menu.js ke custom formula ke same) ──
+  const sizeCost    = SIZE_PRICES[size];
+  const crustCost   = CUSTOM_CRUST_PRICES[crust];
+  const toppingCost = toppings.length * TOPPING_PRICE;
+  const drinkCost   = DRINK_PRICES[drink];
+  const unitPrice   = CUSTOM_BASE_PRICE + sizeCost + crustCost + toppingCost + drinkCost;
+  const total       = unitPrice * qty;
+
+  const handleAddToCart = () => {
+    const item = {
+      id: `custom-${size}-${crust}-${Date.now()}`,
+      name: `Custom Pizza (${size})`,
+      price: unitPrice,
+      image: CUSTOM_PIZZA_IMAGE,
+      size, crust, sauce, toppings, drink,
+    };
+    for (let i = 0; i < qty; i += 1) addToCart(item);
+
+    setAdded(true);
+    showToast('Custom pizza cart me add ho gaya 🍕', 'success');
+    setTimeout(() => setAdded(false), 2500);
   };
 
-  // Update React CartContext state
-  for (let i = 0; i < qty; i++) {
-    addToCart(item);
-  }
-
-  setAdded(true);
-  showToast('Pizza added to cart successfully!', 'success');
-
-  setTimeout(() => setAdded(false), 2000);
-};
-
-  const OptionGroup = ({ label, options, selected, onSelect, prices }) => (
-    <div className="pizza-option-group">
-      <span className="pizza-option-label">{label}</span>
-      <div className="pizza-options">
-        {options.map(opt => (
-          <button
-            key={opt}
-            className={`pizza-option-btn ${selected === opt || (Array.isArray(selected) && selected.includes(opt)) ? 'selected' : ''}`}
-            onClick={() => Array.isArray(selected) ? toggleTopping(opt) : onSelect(opt)}
-          >
-            {opt}{prices && prices[opt] > 0 ? ` +₹${prices[opt]}` : ''}
-            {label === 'Extra Toppings' && opt !== 'None' ? ' +₹20' : ''}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+  const addLabel = added ? '✅ Added to Cart!' : `🛒 Add to Cart — ₹${total}`;
 
   return (
     <div className="pizza-details-page">
-      <div style={{ maxWidth: '900px', margin: '0 auto', padding: '0 24px' }}>
+      <div className="byo-wrap">
 
         {/* Header */}
-        <div style={{ marginBottom: '32px' }}>
+        <div className="byo-header">
           <h2 className="page-title">🍕 Build Your Own Pizza</h2>
-          <p style={{ color: '#888', marginTop: '8px' }}>Customize every detail — size, crust, toppings and more!</p>
+          <p>Size, crust, sauce aur toppings — sab apni pasand ka!</p>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: '28px', alignItems: 'start' }}>
+        <div className="byo-layout">
 
           {/* LEFT — Customizer */}
-          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '14px', padding: '28px' }}>
+          <div className="byo-main">
+            <OptionGroup label="1. Size" options={SIZES} selected={size} onPick={setSize} priceFor={(s) => SIZE_PRICES[s]} />
+            <OptionGroup label="2. Crust" options={CRUSTS} selected={crust} onPick={setCrust} priceFor={(c) => CUSTOM_CRUST_PRICES[c]} />
+            <OptionGroup label="3. Sauce" options={SAUCES} selected={sauce} onPick={setSauce} />
+            <OptionGroup
+              label="4. Extra Toppings"
+              hint={`₹${TOPPING_PRICE} each`}
+              options={CUSTOM_TOPPINGS}
+              selected={toppings}
+              onPick={toggleTopping}
+              priceFor={() => TOPPING_PRICE}
+              multi
+            />
+            <OptionGroup label="5. Add a Drink" options={DRINKS} selected={drink} onPick={setDrink} priceFor={(d) => DRINK_PRICES[d]} />
 
-            <OptionGroup label="Size"          options={SIZES}    selected={size}     onSelect={setSize}     prices={SIZE_PRICES} />
-            <OptionGroup label="Crust"         options={CRUSTS}   selected={crust}    onSelect={setCrust}    prices={CRUST_PRICES} />
-            <OptionGroup label="Sauce"         options={SAUCES}   selected={sauce}    onSelect={setSauce} />
-            <OptionGroup label="Extra Toppings" options={TOPPINGS} selected={toppings} onSelect={toggleTopping} />
-            <OptionGroup label="Add a Drink"   options={DRINKS}   selected={drink}    onSelect={setDrink} />
-
-            {/* Quantity */}
             <div className="pizza-option-group">
               <span className="pizza-option-label">Quantity</span>
               <div className="quantity-box" style={{ width: 'fit-content' }}>
-                <button className="qty-btn" onClick={() => setQty(q => Math.max(1, q - 1))}>−</button>
+                <button className="qty-btn" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Decrease quantity">−</button>
                 <span className="qty-count">{qty}</span>
-                <button className="qty-btn" onClick={() => setQty(q => q + 1)}>+</button>
+                <button className="qty-btn" onClick={() => setQty((q) => Math.min(MAX_QTY, q + 1))} disabled={qty >= MAX_QTY} aria-label="Increase quantity">+</button>
               </div>
             </div>
           </div>
 
           {/* RIGHT — Summary */}
-          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '14px', padding: '24px', position: 'sticky', top: '80px' }}>
-            <h3 style={{ color: 'var(--orange)', marginBottom: '20px', fontSize: '1.1rem' }}>Order Summary</h3>
+          <aside className="byo-summary">
+            <h3>Your Pizza</h3>
 
-            {[
-              { label: 'Size',     value: `${size} (+₹${SIZE_PRICES[size]})` },
-              { label: 'Crust',    value: `${crust} (+₹${CRUST_PRICES[crust]})` },
-              { label: 'Sauce',    value: sauce },
-              { label: 'Toppings', value: toppings.length > 0 ? toppings.join(', ') : 'None' },
-              { label: 'Drink',    value: drink },
-              { label: 'Qty',      value: qty },
-            ].map((row, i) => (
-              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: '13px' }}>
-                <span style={{ color: '#888' }}>{row.label}</span>
-                <span style={{ color: '#f0f0f0', textAlign: 'right', maxWidth: '60%' }}>{row.value}</span>
-              </div>
-            ))}
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 0 0', fontSize: '16px', fontWeight: 700 }}>
-              <span style={{ color: '#888' }}>Total</span>
-              <span style={{ color: 'var(--orange)' }}>₹{total}</span>
+            <div className="byo-preview">
+              <span className="byo-emoji">🍕</span>
+              <p>
+                <strong>{size}</strong> · {crust} · {sauce} sauce
+                {toppings.length > 0 && <><br />+ {toppings.join(', ')}</>}
+                {drink !== 'None' && <><br />🥤 {drink}</>}
+              </p>
             </div>
 
-            <button
-              className="btn-primary"
-              style={{ width: '100%', padding: '13px', marginTop: '20px', fontSize: '15px' }}
-              onClick={handleAddToCart}
-            >
-              {added ? '✅ Added to Cart!' : `🛒 Add to Cart — ₹${total}`}
-            </button>
+            <div className="byo-rows">
+              <div><span>Base pizza</span><span>₹{CUSTOM_BASE_PRICE}</span></div>
+              <div><span>Size · {size}</span><span>{sizeCost > 0 ? `+₹${sizeCost}` : 'Included'}</span></div>
+              <div><span>Crust · {crust}</span><span>{crustCost > 0 ? `+₹${crustCost}` : 'Included'}</span></div>
+              {toppings.length > 0 && <div><span>Toppings ({toppings.length} × ₹{TOPPING_PRICE})</span><span>+₹{toppingCost}</span></div>}
+              {drink !== 'None' && <div><span>Drink · {drink}</span><span>+₹{drinkCost}</span></div>}
+              <div className="sub"><span>Per pizza</span><span>₹{unitPrice}</span></div>
+              {qty > 1 && <div><span>Quantity</span><span>× {qty}</span></div>}
+            </div>
 
-            <button
-              className="btn-outline"
-              style={{ width: '100%', padding: '11px', marginTop: '10px' }}
-              onClick={() => navigate('/cart')}
-            >
-              View Cart
-            </button>
-          </div>
+            <div className="byo-total">
+              <span>Total</span>
+              <strong>₹{total}</strong>
+            </div>
+
+            <button className="btn-primary byo-add" onClick={handleAddToCart}>{addLabel}</button>
+            <button className="btn-outline byo-view" onClick={() => navigate('/cart')}>View Cart</button>
+          </aside>
         </div>
+      </div>
+
+      {/* Mobile: neeche chipka hua Add bar */}
+      <div className="byo-bar">
+        <div><small>Total</small><strong>₹{total}</strong></div>
+        <button className="btn-primary" onClick={handleAddToCart}>{added ? '✅ Added!' : 'Add to Cart'}</button>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
+import ErrorBoundary from './components/ErrorBoundary';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { ToastProvider } from './context/ToastContext';
@@ -8,6 +9,7 @@ import { ToastProvider } from './context/ToastContext';
 const root = ReactDOM.createRoot(document.getElementById('root'));
 
 root.render(
+  <ErrorBoundary>
   <BrowserRouter>
     <AuthProvider>
       <ToastProvider>
@@ -17,4 +19,5 @@ root.render(
       </ToastProvider>
     </AuthProvider>
   </BrowserRouter>
+  </ErrorBoundary>
 );

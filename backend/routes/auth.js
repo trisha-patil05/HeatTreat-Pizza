@@ -131,6 +131,18 @@ router.get("/users", protect, isAdmin, async (req, res) => {
 
 // ── Forgot Password ──
 const otpStore = {};
+const MAX_OTP_ATTEMPTS = 5;
+const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d)/;
+
+// OTP check — galat OTP par attempts count hote hain, 5 ke baad OTP invalid
+function checkOtp(email, otp) {
+  const record = otpStore[email];
+  if (!record) return "Pehle OTP request karo!";
+  if (Date.now() > record.expiry) { delete otpStore[email]; return "OTP expire ho gaya!"; }
+  if (record.attempts >= MAX_OTP_ATTEMPTS) { delete otpStore[email]; return "Bahut zyada galat attempts! Naya OTP mangao."; }
+  if (record.otp !== String(otp)) { record.attempts += 1; return "Wrong OTP!"; }
+  return null;
+}
 
 router.post("/forgot-password", async (req, res) => {
   try {
@@ -141,10 +153,10 @@ router.post("/forgot-password", async (req, res) => {
     const user = await db.collection("users").findOne({ email });
     if (!user) return res.status(404).json({ message: "Is email se koi account nahi mila!" });
 
-    const otp    = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp    = require("crypto").randomInt(100000, 1000000).toString(); // secure random
     const expiry = Date.now() + 10 * 60 * 1000;
-    otpStore[email] = { otp, expiry };
-    console.log(`OTP for ${email}: ${otp}`);
+    otpStore[email] = { otp, expiry, attempts: 0 };
+    // ❌ OTP ko console/log me print mat karo
 
     const nodemailer  = require("nodemailer");
     const transporter = nodemailer.createTransport({
@@ -182,10 +194,8 @@ router.post("/verify-otp", (req, res) => {
   const { email, otp } = req.body;
   if (!email || !otp) return res.status(400).json({ message: "Email aur OTP required!" });
 
-  const record = otpStore[email];
-  if (!record)                    return res.status(400).json({ message: "Pehle OTP request karo!" });
-  if (Date.now() > record.expiry) return res.status(400).json({ message: "OTP expire ho gaya!" });
-  if (record.otp !== otp)         return res.status(400).json({ message: "Wrong OTP!" });
+  const otpError = checkOtp(email, otp);
+  if (otpError) return res.status(400).json({ message: otpError });
 
   return res.status(200).json({ message: "OTP verified!" });
 });
@@ -196,10 +206,11 @@ router.post("/reset-password", async (req, res) => {
     if (!email || !otp || !newPassword)
       return res.status(400).json({ message: "Sab fields required hain!" });
 
-    const record = otpStore[email];
-    if (!record)                    return res.status(400).json({ message: "OTP expired ya invalid!" });
-    if (Date.now() > record.expiry) return res.status(400).json({ message: "OTP expire ho gaya!" });
-    if (record.otp !== otp)         return res.status(400).json({ message: "Wrong OTP!" });
+    const otpError = checkOtp(email, otp);
+    if (otpError) return res.status(400).json({ message: otpError });
+
+    if (typeof newPassword !== "string" || newPassword.length < 6 || !PASSWORD_RE.test(newPassword))
+      return res.status(400).json({ message: "Password kam se kam 6 characters ka ho, ek letter aur ek number ke saath" });
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     const db = mongoose.connection.db;

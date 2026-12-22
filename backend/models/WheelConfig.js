@@ -9,6 +9,7 @@ const prizeSchema = new mongoose.Schema(
       default: "percentage",
     },
     value: { type: Number, default: 0 }, // percent off, or ignored for free_item/none
+    itemName: { type: String, default: "" }, // free_item type ke liye (e.g. Garlic Bread)
     weight: { type: Number, required: true }, // odds — higher = more common
     color: { type: String, default: "#FFB000" },
   },

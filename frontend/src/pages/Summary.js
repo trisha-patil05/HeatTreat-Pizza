@@ -1,176 +1,219 @@
-import { useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import api from '../api/client';
+import { GST_RATE } from '../data/pizzas';
+import { getBill, itemOptions, paymentLabel, shortOrderId } from '../utils/orderFormat';
 
-const loadOrder = () => {
-  try { return JSON.parse(localStorage.getItem('orderData')); }
-  catch { return null; }
-};
+const STEPS = [
+  { key: 'Placed',           icon: '📝', label: 'Order Placed' },
+  { key: 'Preparing',        icon: '👨‍🍳', label: 'Preparing' },
+  { key: 'Out for Delivery', icon: '🛵', label: 'On the way' },
+  { key: 'Delivered',        icon: '✅', label: 'Delivered' },
+];
+
+const FINAL_STATUSES = ['Delivered', 'Cancelled'];
 
 function Summary() {
+  const { id } = useParams();
   const navigate = useNavigate();
-  const order = useMemo(loadOrder, []);
+  const location = useLocation();
+  const justPlaced = Boolean(location.state?.justPlaced);
 
-  if (!order) return (
+  const [order, setOrder]     = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError]     = useState('');
+
+  // id ho to wahi order, warna sabse latest order (purane /summary link ke liye)
+  const load = useCallback(async (silent = false) => {
+    try {
+      let found;
+      if (id) {
+        const { data } = await api.get(`/orders/${id}`);
+        found = data.order;
+      } else {
+        const { data } = await api.get('/orders/my');
+        found = data.orders?.[0];
+      }
+      setOrder(found || null);
+      setError('');
+    } catch (err) {
+      if (!silent) setError(err.response?.data?.message || 'Order load nahi ho paya. Dobara try karo.');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => { setLoading(true); load(false); }, [load]);
+
+  // Active order ka status har 30 second me refresh
+  const status = order?.status;
+  useEffect(() => {
+    if (!status || FINAL_STATUSES.includes(status)) return undefined;
+    const t = setInterval(() => load(true), 30000);
+    return () => clearInterval(t);
+  }, [status, load]);
+
+  if (loading) return (
     <div className="summary-page">
-      <div style={{ textAlign: 'center', padding: '60px 20px' }}>
-        <div style={{ fontSize: '48px', marginBottom: '12px' }}>🧾</div>
-        <p style={{ color: '#888', marginBottom: '20px' }}>Koi order nahi mila. Pehle order place karo!</p>
-        <button className="btn-primary" onClick={() => navigate('/home')}>🍕 Menu Dekho</button>
+      <div className="sm-center"><div className="profile-spinner">🍕</div><p>Receipt load ho rahi hai...</p></div>
+    </div>
+  );
+
+  if (error || !order) return (
+    <div className="summary-page">
+      <div className="sm-center">
+        <div style={{ fontSize: 48, marginBottom: 12 }}>🧾</div>
+        <p style={{ color: '#888', marginBottom: 20 }}>{error || 'Koi order nahi mila. Pehle order place karo!'}</p>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+          {error && <button className="btn-outline" onClick={() => { setLoading(true); load(false); }}>Retry</button>}
+          <button className="btn-primary" onClick={() => navigate('/home')}>🍕 Menu Dekho</button>
+        </div>
       </div>
     </div>
   );
 
-  const subtotal   = order.subtotal ?? order.totalPrice ?? 0;
-  const discount   = order.discount || 0;
-  const gst        = order.gst ?? Math.round((subtotal - discount) * 0.18);
-  const grandTotal = order.grandTotal ?? subtotal - discount + gst;
-  const orderId    = String(order.orderId || 'HT000000').slice(-6).toUpperCase();
-  const placedAt   = order.placedAt ? new Date(order.placedAt) : new Date();
-
-  const dateShort = placedAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-  const dateLong  = placedAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
-  const timeStr   = placedAt.toLocaleTimeString('en-IN');
-
-  const paymentLabel =
-    order.payment === 'cash' ? '💵 Cash on Delivery' :
-    order.payment === 'card' ? '💳 Credit / Debit Card' :
-    order.payment === 'upi'  ? '📱 UPI' : order.payment || 'Cash on Delivery';
-
-  const discountLine = discount > 0 ? `${order.promoCode || 'Promo'} (${order.discountPercent || ''}%)` : '';
-
-  const handleDownload = () => {
-    const itemsText = order.cartItems?.length > 0
-      ? order.cartItems.map((i) => `  • ${i.name} x${i.quantity}  =  ₹${i.price * i.quantity}`).join('\n')
-      : '  • (items unavailable)';
-
-    const receipt = `
-╔══════════════════════════════════════╗
-        🍕  HeatTreat Pizza
-           ORDER RECEIPT
-╚══════════════════════════════════════╝
-
-  Order ID   : #${orderId}
-  Date       : ${dateLong}
-  Time       : ${timeStr}
-
-──────────────────────────────────────
-  ITEMS ORDERED
-──────────────────────────────────────
-${itemsText}
-
-──────────────────────────────────────
-  DELIVERY INFO
-──────────────────────────────────────
-  Address    : ${order.address || 'N/A'}
-  Payment    : ${paymentLabel}
-  Est. Time  : 30–45 minutes
-
-──────────────────────────────────────
-  BILL SUMMARY
-──────────────────────────────────────
-  Subtotal   : ₹${subtotal}${discount > 0 ? `\n  Discount   : - ₹${discount}  ${discountLine}` : ''}
-  GST (18%)  : ₹${gst}
-  ─────────────────────────────
-  TOTAL      : ₹${grandTotal}
-──────────────────────────────────────
-
-  Thank you for ordering with
-  HeatTreat Pizza! 🔥
-══════════════════════════════════════
-    `.trim();
-
-    const blob = new Blob([receipt], { type: 'text/plain;charset=utf-8' });
-    const url  = URL.createObjectURL(blob);
-    const el   = document.createElement('a');
-    el.href = url; el.download = `HeatTreat_Receipt_${orderId}.txt`;
-    document.body.appendChild(el); el.click();
-    document.body.removeChild(el); URL.revokeObjectURL(url);
-  };
+  const bill     = getBill(order);
+  const orderNo  = shortOrderId(order._id);
+  const placed   = new Date(order.createdAt);
+  const dateText = placed.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const timeText = placed.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  const cancelled = order.status === 'Cancelled';
+  const stepIndex = Math.max(0, STEPS.findIndex((s) => s.key === order.status));
 
   const handleWhatsApp = () => {
-    const itemsList = order.cartItems?.length > 0
-      ? order.cartItems.map((i) => `• ${i.name} x${i.quantity} = ₹${i.price * i.quantity}`).join('\n')
-      : '• (items unavailable)';
-
+    const items = order.cartItems.map((i) => `• ${i.name} x${i.quantity} = ₹${i.price * i.quantity}`).join('\n');
     const msg =
-      `🍕 *HeatTreat Pizza — Order Confirmed!* 🔥\n\n📋 *Order ID:* #${orderId}\n📍 *Delivery:* ${order.address || 'N/A'}\n💳 *Payment:* ${paymentLabel}\n\n🛒 *Items:*\n${itemsList}\n\n` +
-      (discount > 0 ? `🏷️ *Discount:* -₹${discount}\n` : '') +
-      `✅ *Total:* ₹${grandTotal}\n\n🕐 Est. Delivery: 30–45 minutes`;
+      `🍕 *HeatTreat Pizza — Order #${orderNo}*\n\n` +
+      `📍 *Delivery:* ${order.address}\n💳 *Payment:* ${paymentLabel(order.payment)}\n\n` +
+      `🛒 *Items:*\n${items}\n\n` +
+      (bill.discount > 0 ? `🏷️ *Discount:* -₹${bill.discount}\n` : '') +
+      `✅ *Total:* ₹${bill.total}\n📦 *Status:* ${order.status}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
   };
 
   return (
     <div className="summary-page">
-      <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
+      <div className="sm-wrap">
 
-        <div style={{ textAlign: 'center', marginBottom: '28px' }}>
-          <span className="summary-success-icon">🎉</span>
-          <h2 className="page-title" style={{ marginTop: '12px', textAlign: 'center' }}>Order Receipt</h2>
-          <p style={{ color: '#888', marginTop: '8px' }}>Thank you for ordering with HeatTreat Pizza!</p>
+        {/* Sirf print/PDF me dikhta hai */}
+        <div className="sm-print-header">
+          <h1>🍕 HeatTreat Pizza</h1>
+          <p>123 Pizza Street, Surat, Gujarat 395001 · +91 9876543210 · support@heattreat.com</p>
+          <h2>ORDER RECEIPT</h2>
         </div>
+
+        {/* ── Header ── */}
+        <div className="sm-hero no-print">
+          <span className="summary-success-icon">{cancelled ? '❌' : justPlaced ? '🎉' : '🧾'}</span>
+          <h2 className="page-title" style={{ textAlign: 'center', margin: '12px 0 6px' }}>
+            {cancelled ? 'Order Cancelled' : justPlaced ? 'Order Placed Successfully!' : 'Order Receipt'}
+          </h2>
+          <p className="sm-sub">
+            {cancelled
+              ? 'Ye order cancel ho chuka hai.'
+              : justPlaced
+                ? 'Shukriya! Hum aapka pizza abhi banana shuru kar rahe hain 🔥'
+                : 'HeatTreat Pizza ke saath order karne ka shukriya!'}
+          </p>
+        </div>
+
+        {/* ── Status tracker ── */}
+        <section className="sm-card sm-tracker">
+          <div className="sm-tracker-head">
+            <div>
+              <span className="sm-label">Order</span>
+              <strong className="sm-orderid">#{orderNo}</strong>
+            </div>
+            <span className={`sm-status ${cancelled ? 'cancelled' : order.status === 'Delivered' ? 'done' : 'active'}`}>
+              {order.status}
+            </span>
+          </div>
+
+          {cancelled ? (
+            <p className="sm-cancel-note">Agar ye galti se hua ho to Contact page se humse sampark karo.</p>
+          ) : (
+            <>
+              <ol className="sm-steps">
+                {STEPS.map((s, i) => (
+                  <li key={s.key} className={i < stepIndex ? 'done' : i === stepIndex ? 'current' : ''}>
+                    <span className="sm-step-dot">{i < stepIndex ? '✓' : s.icon}</span>
+                    <span className="sm-step-label">{s.label}</span>
+                  </li>
+                ))}
+              </ol>
+              {order.status !== 'Delivered' && (
+                <p className="sm-eta no-print">🕐 Estimated delivery: <strong>30–45 minutes</strong> · status apne aap update hota rahega</p>
+              )}
+            </>
+          )}
+        </section>
 
         <div className="summary-two-col">
 
-          {/* LEFT */}
+          {/* ── LEFT: details + items ── */}
           <div className="summary-box">
-            <p className="input-label" style={{ marginBottom: '14px' }}>📋 Order Details</p>
+            <p className="input-label" style={{ marginBottom: 14 }}>📋 Order Details</p>
 
-            {[
-              { label: 'Order ID',    value: <strong style={{ color: '#ff6600', fontFamily: 'monospace' }}>#{orderId}</strong> },
-              { label: 'Date',        value: dateShort },
-              { label: 'Delivery To', value: order.address },
-              { label: 'Payment',     value: paymentLabel },
-              { label: 'Status',      value: <span style={{ color: '#10b981' }}>✅ Confirmed</span> },
-            ].map((row, i) => (
-              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '9px 0', borderBottom: '1px solid #222', fontSize: '14px', gap: '12px' }}>
-                <span style={{ color: '#888' }}>{row.label}</span>
-                <strong style={{ color: '#f0f0f0', textAlign: 'right' }}>{row.value}</strong>
-              </div>
-            ))}
+            <dl className="sm-details">
+              <div><dt>Order ID</dt><dd className="mono">#{orderNo}</dd></div>
+              <div><dt>Date &amp; Time</dt><dd>{dateText}, {timeText}</dd></div>
+              <div><dt>Delivery To</dt><dd>{order.address}</dd></div>
+              {order.phone && <div><dt>Contact</dt><dd>+91 {order.phone}</dd></div>}
+              {order.instructions && <div><dt>Instructions</dt><dd>{order.instructions}</dd></div>}
+              <div><dt>Payment</dt><dd>{paymentLabel(order.payment)}</dd></div>
+            </dl>
 
-            {order.cartItems?.length > 0 && (
-              <div style={{ marginTop: '18px' }}>
-                <p className="input-label" style={{ marginBottom: '10px' }}>🛒 Items Ordered</p>
-                {order.cartItems.map((item, i) => (
-                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #1e1e1e', fontSize: '14px' }}>
-                    <span style={{ color: '#bbb' }}>{item.name} × {item.quantity}</span>
-                    <span style={{ color: '#ff6600', fontWeight: 600 }}>₹{item.price * item.quantity}</span>
+            <p className="input-label" style={{ margin: '20px 0 10px' }}>🛒 Items Ordered</p>
+            <div className="sm-items">
+              {order.cartItems.map((item, i) => (
+                <div className="sm-item" key={`${item.id}-${i}`}>
+                  <div className="sm-item-info">
+                    <strong>{item.name} <em>× {item.quantity}</em></strong>
+                    {itemOptions(item) && <small>{itemOptions(item)}</small>}
                   </div>
-                ))}
-              </div>
-            )}
+                  <span className="sm-item-total">₹{item.price * item.quantity}</span>
+                </div>
+              ))}
+            </div>
           </div>
 
-          {/* RIGHT */}
+          {/* ── RIGHT: bill + actions ── */}
           <div className="summary-box">
-            <p className="input-label" style={{ marginBottom: '14px' }}>💰 Bill Summary</p>
+            <p className="input-label" style={{ marginBottom: 14 }}>💰 Bill Summary</p>
 
             <div className="bill-breakdown">
-              <div className="bill-row"><span>Subtotal</span><span>₹{subtotal}</span></div>
-              {discount > 0 && (
+              <div className="bill-row"><span>Subtotal</span><span>₹{bill.subtotal}</span></div>
+              {bill.discount > 0 && (
                 <div className="bill-row discount-row">
-                  <span>Discount {discountLine}</span><span>- ₹{discount}</span>
+                  <span>Discount{order.promoCode ? ` (${order.promoCode})` : ''}</span>
+                  <span>- ₹{bill.discount}</span>
                 </div>
               )}
-              <div className="bill-row"><span>GST (18%)</span><span>₹{gst}</span></div>
-              <div className="bill-row total-row"><span>Grand Total</span><span>₹{grandTotal}</span></div>
+              <div className="bill-row"><span>GST ({Math.round(GST_RATE * 100)}%)</span><span>₹{bill.gst}</span></div>
+              <div className="bill-row">
+                <span>Delivery</span>
+                <span style={bill.deliveryFee === 0 ? { color: 'var(--green)', fontWeight: 600 } : undefined}>
+                  {bill.deliveryFee === 0 ? 'FREE' : `₹${bill.deliveryFee}`}
+                </span>
+              </div>
+              <div className="bill-row total-row"><span>Total</span><span>₹{bill.total}</span></div>
             </div>
 
-            <div className="delivery-time-box" style={{ marginTop: '16px' }}>
-              🕐 Estimated Delivery: <strong>30–45 minutes</strong>
-            </div>
+            <p className="sm-paynote">
+              {order.payment === 'cash' ? '💵 Delivery par ₹' + bill.total + ' cash dena hai.' : '💳 Payment delivery par hoga.'}
+            </p>
 
-            <div style={{ display: 'flex', gap: '10px', marginTop: '20px', flexWrap: 'wrap' }}>
-              <button className="btn-primary" style={{ flex: 1 }} onClick={handleDownload}>📄 Download Receipt</button>
-              <button className="btn-whatsapp" style={{ flex: 1 }} onClick={handleWhatsApp}>💬 WhatsApp</button>
-            </div>
-
-            <div style={{ display: 'flex', gap: '10px', marginTop: '10px', flexWrap: 'wrap' }}>
-              <button className="btn-outline" style={{ flex: 1 }} onClick={() => navigate('/my-orders')}>🧾 My Orders</button>
-              <button className="btn-outline" style={{ flex: 1 }} onClick={() => navigate('/home')}>🍕 Order More</button>
+            <div className="sm-actions no-print">
+              <button className="btn-primary" onClick={() => window.print()}>🖨️ Print / Save PDF</button>
+              <button className="btn-whatsapp" onClick={handleWhatsApp}>💬 Share on WhatsApp</button>
+              <button className="btn-outline" onClick={() => navigate('/my-orders')}>🧾 My Orders</button>
+              <button className="btn-outline" onClick={() => navigate('/home')}>🍕 Order More</button>
             </div>
           </div>
         </div>
+
+        <p className="sm-thanks">Thank you for ordering with HeatTreat Pizza! 🔥</p>
+        <p className="sm-help no-print">Koi problem? <Link to="/contact">Humse sampark karo</Link></p>
       </div>
     </div>
   );

@@ -19,11 +19,12 @@ async function getOrCreateConfig() {
 function pickPrize(prizes) {
   const total = prizes.reduce((sum, p) => sum + p.weight, 0);
   let roll = Math.random() * total;
-  for (const prize of prizes) {
-    roll -= prize.weight;
-    if (roll <= 0) return prize;
+  for (let i = 0; i < prizes.length; i++) {
+    roll -= prizes[i].weight;
+    if (roll <= 0) return { prize: prizes[i], index: i };
   }
-  return prizes[prizes.length - 1];
+  const last = prizes.length - 1;
+  return { prize: prizes[last], index: last };
 }
 
 function generateCouponCode(prize) {
@@ -89,7 +90,7 @@ router.post("/spin", async (req, res) => {
       }
     }
 
-    const prize = pickPrize(config.prizes);
+    const { prize, index: prizeIndex } = pickPrize(config.prizes);
     const hasReward = prize.type !== "none";
     const couponCode = hasReward ? generateCouponCode(prize) : null;
     const expiresAt = new Date(Date.now() + config.couponValidDays * 24 * 60 * 60 * 1000);
@@ -111,7 +112,7 @@ router.post("/spin", async (req, res) => {
 
     res.json({
       prizeLabel: prize.label,
-      prizeIndex: config.prizes.findIndex((p) => p.label === prize.label),
+      prizeIndex,
       couponCode,
     });
   } catch (err) {
@@ -123,7 +124,7 @@ router.post("/spin", async (req, res) => {
 // POST /api/wheel/redeem  { couponCode }
 // Call this from your checkout/order-placement flow to validate + apply
 // a coupon, and to make sure it can't be used twice.
-router.post("/redeem", async (req, res) => {
+router.post("/redeem", protect, async (req, res) => {
   try {
     const couponCode = String(req.body.couponCode || "").trim().toUpperCase();
     const entry = await Entry.findOne({ couponCode });
@@ -176,17 +177,48 @@ router.put("/admin/config", protect, isAdmin, async (req, res) => {
     if (!prizes || prizes.length === 0) {
       return res.status(400).json({ error: "You need at least one prize on the wheel." });
     }
-    const totalWeight = prizes.reduce((s, p) => s + Number(p.weight || 0), 0);
+    if (!Array.isArray(prizes) || prizes.length > 12) {
+      return res.status(400).json({ error: "Prizes 1 se 12 ke beech hone chahiye." });
+    }
+
+    const TYPES = ["percentage", "free_item", "none"];
+    const cleaned = [];
+    for (const [i, p] of prizes.entries()) {
+      const n = i + 1;
+      const label = String(p.label || "").trim();
+      const weight = Number(p.weight);
+      const value = Number(p.value || 0);
+      if (!label || label.length > 40) return res.status(400).json({ error: `Prize #${n}: label 1-40 characters ka ho.` });
+      if (!TYPES.includes(p.type))      return res.status(400).json({ error: `Prize #${n}: invalid type.` });
+      if (!(weight >= 0))               return res.status(400).json({ error: `Prize #${n}: weight negative nahi ho sakta.` });
+      if (p.type === "percentage" && !(value > 0 && value <= 100))
+        return res.status(400).json({ error: `Prize #${n}: % off 1 se 100 ke beech ho.` });
+      const itemName = String(p.itemName || "").trim().slice(0, 40);
+      if (p.type === "free_item" && !itemName)
+        return res.status(400).json({ error: `Prize #${n}: free item ka naam chahiye.` });
+      cleaned.push({
+        label, type: p.type, weight,
+        value: p.type === "percentage" ? value : 0,
+        itemName: p.type === "free_item" ? itemName : "",
+        color: /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : "#FFB000",
+      });
+    }
+
+    const totalWeight = cleaned.reduce((s, p) => s + p.weight, 0);
     if (totalWeight <= 0) {
       return res.status(400).json({ error: "Prize odds can't all be zero." });
     }
+    if (popupDelaySeconds !== undefined && !(Number(popupDelaySeconds) >= 0 && Number(popupDelaySeconds) <= 30))
+      return res.status(400).json({ error: "Popup delay 0 se 30 seconds ke beech ho." });
+    if (couponValidDays !== undefined && !(Number(couponValidDays) >= 1 && Number(couponValidDays) <= 365))
+      return res.status(400).json({ error: "Coupon validity 1 se 365 din ke beech ho." });
 
     const config = await getOrCreateConfig();
-    config.prizes = prizes;
-    if (popupDelaySeconds !== undefined) config.popupDelaySeconds = popupDelaySeconds;
-    if (showOncePerVisitor !== undefined) config.showOncePerVisitor = showOncePerVisitor;
-    if (isActive !== undefined) config.isActive = isActive;
-    if (couponValidDays !== undefined) config.couponValidDays = couponValidDays;
+    config.prizes = cleaned;
+    if (popupDelaySeconds !== undefined) config.popupDelaySeconds = Number(popupDelaySeconds);
+    if (showOncePerVisitor !== undefined) config.showOncePerVisitor = Boolean(showOncePerVisitor);
+    if (isActive !== undefined) config.isActive = Boolean(isActive);
+    if (couponValidDays !== undefined) config.couponValidDays = Number(couponValidDays);
     await config.save();
 
     res.json({ success: true, config });
