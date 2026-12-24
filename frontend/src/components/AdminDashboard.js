@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+import { useMenu } from "../context/MenuContext";
 import { useToast } from "../context/ToastContext";
 import { pizzas } from "../data/pizzas";
 import { getBill, itemOptions, paymentLabel, shortOrderId } from "../utils/orderFormat";
@@ -50,6 +51,7 @@ export default function AdminDashboard() {
   const { user, logout } = useAuth();
   const { clearCart } = useCart();
   const { showToast } = useToast();
+  const { isUnavailable, setAvailability } = useMenu();
 
   const [tab, setTab] = useState("Overview");
 
@@ -158,6 +160,11 @@ export default function AdminDashboard() {
       setOrders((list) => list.map((o) => (o._id === order._id ? { ...o, status: previous } : o)));
       showToast(err.response?.data?.message || "Status update nahi ho paya", "error");
     }
+  };
+
+  const handleToggleAvailability = async (pizza, available) => {
+    const ok = await setAvailability(pizza.id, available);
+    if (ok) showToast(`${pizza.name} ab ${available ? "available" : "OUT OF STOCK"} hai`, available ? "success" : "warning");
   };
 
   const handleLogout = () => {
@@ -382,8 +389,9 @@ export default function AdminDashboard() {
           {tab === "Pizzas" && (
             <>
               <div className="ad-info">
-                ℹ️ Ye aapka <strong>asli menu</strong> hai (read-only). Pizza add/edit/price badalna abhi code se hota hai
-                (<code>src/data/pizzas.js</code> aur <code>backend/data/menu.js</code>). Dashboard se menu edit karna agla feature hai.
+                ℹ️ Ye aapka <strong>asli menu</strong> hai. <strong>Available</strong> switch se kisi pizza ko Out of stock kar sakte ho
+                (customers ko turant dikhta hai aur us pizza ka order bhi nahi ho paata). Naam/price badalna abhi code se hota hai
+                (<code>src/data/pizzas.js</code> aur <code>backend/data/menu.js</code>).
               </div>
 
               <div className="ad-toolbar">
@@ -401,7 +409,7 @@ export default function AdminDashboard() {
               <div className="ad-card flush">
                 <div className="ad-table-wrap">
                   <table className="ad-table">
-                    <thead><tr><th>#</th><th>Pizza</th><th>Price</th><th>Category</th></tr></thead>
+                    <thead><tr><th>#</th><th>Pizza</th><th>Price</th><th>Category</th><th>Available</th></tr></thead>
                     <tbody>
                       {filteredPizzas.map((p) => {
                         const veg = p.category.toLowerCase().split(",").map((t) => t.trim()).includes("veg");
@@ -419,6 +427,17 @@ export default function AdminDashboard() {
                               <span className="ad-badge" style={{ background: veg ? "rgba(16,185,129,0.15)" : "rgba(239,68,68,0.15)", color: veg ? "#10b981" : "#ef4444" }}>
                                 {p.category}
                               </span>
+                            </td>
+                            <td>
+                              <label className="ad-switch" title={isUnavailable(p.id) ? "Out of stock" : "Available"}>
+                                <input
+                                  type="checkbox"
+                                  checked={!isUnavailable(p.id)}
+                                  aria-label={`${p.name} available`}
+                                  onChange={(e) => handleToggleAvailability(p, e.target.checked)}
+                                />
+                                <span />
+                              </label>
                             </td>
                           </tr>
                         );

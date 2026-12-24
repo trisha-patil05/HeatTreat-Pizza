@@ -9,6 +9,9 @@ const profileRoutes = require("./routes/profileRoutes");
 const wheelRoutes   = require("./routes/wheel");
 const newsletterRoutes = require("./routes/newsletter");
 const contactRoutes    = require("./routes/contact");
+const menuRoutes       = require("./routes/menu");
+const reviewRoutes     = require("./routes/reviews");
+const favoriteRoutes   = require("./routes/favorites");
 
 const app = express();
 
@@ -80,6 +83,24 @@ app.get("/", (req, res) => {
   res.json({ message: "HeatTreat Pizza Backend 🍕 Running!" });
 });
 
+// ✅ Health check — browser me kholo: https://heattreat-backend.onrender.com/api/health
+// "db": "connected" aana chahiye. Kuch aur aaye to problem database connection ki hai (MONGO_URI / Atlas).
+app.get("/api/health", (req, res) => {
+  const states = ["disconnected", "connected", "connecting", "disconnecting"];
+  const state = mongoose.connection.readyState;
+  res.status(state === 1 ? 200 : 503).json({
+    status: state === 1 ? "ok" : "degraded",
+    db: states[state] || "unknown",
+    uptimeSeconds: Math.round(process.uptime()),
+  });
+});
+
+// ✅ Database ready na ho (cold start / connection problem) to rahasyamayi 500 ki jagah saaf message
+app.use("/api", (req, res, next) => {
+  if (req.path === "/health" || mongoose.connection.readyState === 1) return next();
+  return res.status(503).json({ message: "Server abhi database se connect ho raha hai. 30 second baad dobara try karo." });
+});
+
 app.use("/api/auth/login",           authLimiter);
 app.use("/api/auth/register",        authLimiter);
 app.use("/api/auth/forgot-password", otpSendLimiter);
@@ -94,6 +115,9 @@ app.use("/api/wheel",   wheelRoutes);
 const postOnly = (mw) => (req, res, next) => (req.method === "POST" ? mw(req, res, next) : next());
 app.use("/api/newsletter", postOnly(limiter(60, 10, "Too many requests! Thodi der baad try karo.")), newsletterRoutes);
 app.use("/api/contact",    postOnly(limiter(60, 5,  "Bahut zyada messages! Ek ghante baad try karo.")), contactRoutes);
+app.use("/api/menu",       menuRoutes);
+app.use("/api/reviews",    postOnly(limiter(60, 20, "Bahut zyada reviews! Thodi der baad try karo.")), reviewRoutes);
+app.use("/api/favorites",  favoriteRoutes);
 
 // ✅ Unknown API route → JSON 404
 app.use("/api", (req, res) => res.status(404).json({ message: "Route not found" }));
@@ -115,9 +139,19 @@ if (!MONGO_URI) {
   process.exit(1);
 }
 
-mongoose.connect(MONGO_URI)
-  .then(() => console.log("✅ MongoDB Connected"))
-  .catch(err => console.log("❌ MongoDB Error:", err));
+// ✅ Connect fail ho (jaise Atlas IP whitelist / network issue) to har 10 second me dobara try karo —
+// Atlas theek karne ke baad Render restart karne ki zaroorat nahi padegi.
+const connectWithRetry = async () => {
+  try {
+    await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 10000 });
+    console.log("✅ MongoDB Connected");
+  } catch (err) {
+    console.error("❌ MongoDB Error:", String(err.message).split("\n")[0]);
+    console.log("🔁 10 second baad dobara connect try karenge...");
+    setTimeout(connectWithRetry, 10000);
+  }
+};
+connectWithRetry();
 
 app.listen(PORT, () => {
   console.log(`✅ Server running on port ${PORT}`);

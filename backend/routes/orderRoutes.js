@@ -3,7 +3,8 @@ const Order   = require("../models/Order");
 const User    = require("../models/User");
 const { protect, isAdmin } = require("../middleware/authMiddleware");
 const { sendOrderConfirmationEmail, sendStatusUpdateEmail } = require("../services/emailService");
-const { calculateBill } = require("../data/menu");
+const { calculateBill, MENU, pizzaIdOf } = require("../data/menu");
+const UnavailablePizza = require("../models/UnavailablePizza");
 
 const router = express.Router();
 
@@ -53,6 +54,16 @@ router.post("/", protect, async (req, res) => {
     } catch (e) {
       if (e.status) return res.status(e.status).json({ message: e.message });
       throw e;
+    }
+
+    // Out-of-stock pizza cart me ho to order mat banao
+    const pizzaIds = [...new Set(bill.items.map(pizzaIdOf).filter(Boolean))];
+    if (pizzaIds.length) {
+      const blocked = await UnavailablePizza.find({ pizzaId: { $in: pizzaIds } }).lean();
+      if (blocked.length) {
+        const names = blocked.map((b) => MENU[b.pizzaId]?.name).filter(Boolean).join(", ");
+        return res.status(400).json({ message: `${names} abhi available nahi hai. Cart se hata ke dobara try karo.` });
+      }
     }
 
     const savedOrder = await Order.create({

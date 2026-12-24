@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import api from '../api/client';
+import { useToast } from '../context/ToastContext';
 import { GST_RATE } from '../data/pizzas';
+import { downloadInvoice } from '../utils/invoicePdf';
 import { getBill, itemOptions, paymentLabel, shortOrderId } from '../utils/orderFormat';
 
 const STEPS = [
@@ -19,6 +21,12 @@ function Summary() {
   const location = useLocation();
   const justPlaced = Boolean(location.state?.justPlaced);
 
+  const { showToast } = useToast();
+  const toastRef = useRef(showToast);
+  toastRef.current = showToast;           // load() stable rahe, isliye ref
+  const statusRef = useRef(null);         // pichla status (badlav pakadne ke liye)
+  const [now, setNow] = useState(() => Date.now());
+
   const [order, setOrder]     = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState('');
@@ -34,6 +42,10 @@ function Summary() {
         const { data } = await api.get('/orders/my');
         found = data.orders?.[0];
       }
+      if (silent && found && statusRef.current && statusRef.current !== found.status) {
+        toastRef.current(`Aapka order ab "${found.status}" hai 🍕`, found.status === 'Cancelled' ? 'warning' : 'success');
+      }
+      statusRef.current = found?.status || null;
       setOrder(found || null);
       setError('');
     } catch (err) {
@@ -52,6 +64,13 @@ function Summary() {
     const t = setInterval(() => load(true), 30000);
     return () => clearInterval(t);
   }, [status, load]);
+
+  // ETA countdown har 30 second me update
+  useEffect(() => {
+    if (!status || FINAL_STATUSES.includes(status)) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, [status]);
 
   if (loading) return (
     <div className="summary-page">
@@ -75,10 +94,16 @@ function Summary() {
   const bill     = getBill(order);
   const orderNo  = shortOrderId(order._id);
   const placed   = new Date(order.createdAt);
+  const minsLeft = Math.min(45, Math.ceil((placed.getTime() + 45 * 60000 - now) / 60000));
   const dateText = placed.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   const timeText = placed.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
   const cancelled = order.status === 'Cancelled';
   const stepIndex = Math.max(0, STEPS.findIndex((s) => s.key === order.status));
+
+  const handleInvoice = async () => {
+    try { await downloadInvoice(order); }
+    catch { showToast('Invoice download nahi ho paya. Dobara try karo.', 'error'); }
+  };
 
   const handleWhatsApp = () => {
     const items = order.cartItems.map((i) => `• ${i.name} x${i.quantity} = ₹${i.price * i.quantity}`).join('\n');
@@ -142,7 +167,12 @@ function Summary() {
                 ))}
               </ol>
               {order.status !== 'Delivered' && (
-                <p className="sm-eta no-print">🕐 Estimated delivery: <strong>30–45 minutes</strong> · status apne aap update hota rahega</p>
+                <p className="sm-eta no-print">
+                  {minsLeft > 0
+                    ? <>🕐 Arriving in about <strong>{minsLeft} min</strong></>
+                    : <>🕐 <strong>Bas aane hi wala hai</strong> — thodi der aur</>}
+                  {' '}· status apne aap update hota rahega
+                </p>
               )}
             </>
           )}
@@ -204,7 +234,8 @@ function Summary() {
             </p>
 
             <div className="sm-actions no-print">
-              <button className="btn-primary" onClick={() => window.print()}>🖨️ Print / Save PDF</button>
+              <button className="btn-primary" onClick={handleInvoice}>📄 Download Invoice</button>
+              <button className="btn-outline" onClick={() => window.print()}>🖨️ Print</button>
               <button className="btn-whatsapp" onClick={handleWhatsApp}>💬 Share on WhatsApp</button>
               <button className="btn-outline" onClick={() => navigate('/my-orders')}>🧾 My Orders</button>
               <button className="btn-outline" onClick={() => navigate('/home')}>🍕 Order More</button>

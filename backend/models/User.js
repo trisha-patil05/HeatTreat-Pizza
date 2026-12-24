@@ -26,6 +26,7 @@ const userSchema = new mongoose.Schema(
     phone:   { type: String, default: "" },
     address: { type: String, default: "" },
     avatar:  { type: String, default: "" },
+    favorites: { type: [Number], default: [] }, // pizza ids (❤️)
   },
   { 
     timestamps: true,

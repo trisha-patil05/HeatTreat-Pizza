@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import FavoriteButton from '../components/FavoriteButton';
+import PizzaReviews from '../components/PizzaReviews';
+import StarRating from '../components/StarRating';
 import { useCart } from '../context/CartContext';
+import { useMenu } from '../context/MenuContext';
 import { useToast } from '../context/ToastContext';
 import {
   CRUST_PRICES, DRINK_PRICES, MAX_QTY, SIZE_PRICES, TOPPING_PRICE,
@@ -25,6 +29,7 @@ function PizzaDetailsInner({ id }) {
   const navigate = useNavigate();
   const { addToCart } = useCart();
   const { showToast } = useToast();
+  const { isUnavailable, ratingOf, refreshMenuInfo } = useMenu();
 
   const pizza = pizzas.find((p) => p.id === parseInt(id, 10));
 
@@ -36,7 +41,15 @@ function PizzaDetailsInner({ id }) {
   const [qty,      setQty]      = useState(1);
   const [added,    setAdded]    = useState(false);
 
-  useEffect(() => { window.scrollTo({ top: 0 }); }, []);
+  useEffect(() => {
+    // "My Orders" se "Rate" dabane par seedha reviews section par
+    if (window.location.hash === '#reviews') {
+      const t = setTimeout(() => document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth' }), 400);
+      return () => clearTimeout(t);
+    }
+    window.scrollTo({ top: 0 });
+    return undefined;
+  }, []);
 
   // Related: same diet (veg / non-veg) + zyada shared tags wale pehle
   const related = useMemo(() => {
@@ -66,6 +79,8 @@ function PizzaDetailsInner({ id }) {
   );
 
   const tags    = getTags(pizza);
+  const soldOut = isUnavailable(pizza.id);
+  const rating  = ratingOf(pizza.id);
   const isVeg   = tags.includes('veg');
   const isSpicy = tags.includes('spicy');
 
@@ -81,6 +96,7 @@ function PizzaDetailsInner({ id }) {
   const totalPrice  = unitPrice * qty;
 
   const handleAddToCart = () => {
+    if (soldOut) return;
     const item = {
       id: makeItemId({ id: pizza.id, size, crust, sauce, toppings, drink }),
       name: pizza.name,
@@ -135,7 +151,23 @@ function PizzaDetailsInner({ id }) {
 
         {/* Info */}
         <div className="pizza-details-info">
-          <h2>{pizza.name}</h2>
+          <div className="pd-title-row">
+            <h2>{pizza.name}</h2>
+            <FavoriteButton pizzaId={pizza.id} className="in-title" />
+          </div>
+          {rating ? (
+            <button
+              type="button"
+              className="pd-rating"
+              onClick={() => document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth' })}
+            >
+              <StarRating value={rating.avg} size={15} /> <strong>{rating.avg.toFixed(1)}</strong>
+              <small>({rating.count} {rating.count === 1 ? 'review' : 'reviews'})</small>
+            </button>
+          ) : (
+            <p className="pd-rating none">Abhi koi review nahi</p>
+          )}
+          {soldOut && <div className="pd-soldout" role="alert">🚫 Ye pizza abhi available nahi hai. Thodi der baad dobara dekho!</div>}
           <p className="pd-desc">{pizza.desc}</p>
           <div className="pd-tags">
             {pizza.category.split(',').map((c) => <span key={c.trim()}>{c.trim()}</span>)}
@@ -172,8 +204,8 @@ function PizzaDetailsInner({ id }) {
               <span className="qty-count">{qty}</span>
               <button className="qty-btn" onClick={() => setQty((q) => Math.min(MAX_QTY, q + 1))} aria-label="Increase quantity" disabled={qty >= MAX_QTY}>+</button>
             </div>
-            <button className="btn-primary pd-add" onClick={handleAddToCart}>
-              {added ? '✅ Added to Cart!' : `🛒 Add to Cart — ₹${totalPrice}`}
+            <button className="btn-primary pd-add" onClick={handleAddToCart} disabled={soldOut}>
+              {soldOut ? '🚫 Out of stock' : added ? '✅ Added to Cart!' : `🛒 Add to Cart — ₹${totalPrice}`}
             </button>
           </div>
 
@@ -183,6 +215,9 @@ function PizzaDetailsInner({ id }) {
           </div>
         </div>
       </div>
+
+      {/* Ratings & Reviews */}
+      <PizzaReviews pizzaId={pizza.id} onChanged={refreshMenuInfo} />
 
       {/* Related pizzas */}
       {related.length > 0 && (

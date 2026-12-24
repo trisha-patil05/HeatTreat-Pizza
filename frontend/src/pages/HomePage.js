@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import BannerCarousel from '../components/BannerCarousel';
+import FavoriteButton from '../components/FavoriteButton';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useMenu } from '../context/MenuContext';
 import { useToast } from '../context/ToastContext';
 import { getTags, hasCategory, makeItemId, pizzas } from '../data/pizzas';
 
@@ -11,6 +13,7 @@ const CATEGORIES = [
   { key: 'Veg',     label: 'Veg',     icon: '🥬' },
   { key: 'Non-Veg', label: 'Non-Veg', icon: '🍗' },
   { key: 'Spicy',   label: 'Spicy',   icon: '🌶️' },
+  { key: 'Saved',   label: 'Saved',   icon: '❤️' },
 ];
 
 // Home se quick-add ke default options (PizzaDetails ke id format se match karte hain)
@@ -31,6 +34,7 @@ function HomePage() {
   const { user } = useAuth();
   const { cartItems, addToCart, increaseQuantity, decreaseQuantity } = useCart();
   const { showToast } = useToast();
+  const { favorites, isUnavailable, ratingOf } = useMenu();
 
   const [search,   setSearch]   = useState(searchParams.get('q') || '');
   const [category, setCategory] = useState('All');
@@ -63,24 +67,29 @@ function HomePage() {
     showToast(`${pizza.name} cart me add ho gaya 🍕`, 'success');
   };
 
+  const inCategory = useMemo(
+    () => (pizza, key) => (key === 'Saved' ? favorites.includes(pizza.id) : hasCategory(pizza, key)),
+    [favorites]
+  );
+
   const counts = useMemo(() => {
     const c = {};
-    CATEGORIES.forEach((cat) => { c[cat.key] = pizzas.filter((p) => hasCategory(p, cat.key)).length; });
+    CATEGORIES.forEach((cat) => { c[cat.key] = pizzas.filter((p) => inCategory(p, cat.key)).length; });
     return c;
-  }, []);
+  }, [inCategory]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = pizzas.filter(
       (p) =>
         (!q || p.name.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q)) &&
-        hasCategory(p, category)
+        inCategory(p, category)
     );
     if (sort === 'low')  list = [...list].sort((a, b) => a.price - b.price);
     if (sort === 'high') list = [...list].sort((a, b) => b.price - a.price);
     if (sort === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name));
     return list;
-  }, [search, category, sort]);
+  }, [search, category, sort, inCategory]);
 
   const hasFilters = search.trim() !== '' || category !== 'All' || sort !== 'default';
   const resetFilters = () => { setSearch(''); setCategory('All'); setSort('default'); navigate('/home', { replace: true }); };
@@ -150,7 +159,7 @@ function HomePage() {
       <section className="hm-results">
         <div className="hm-results-head">
           <h2>
-            {category === 'All' ? 'All Pizzas' : `${category} Pizzas`}
+            {category === 'All' ? 'All Pizzas' : category === 'Saved' ? 'Your Favourites' : `${category} Pizzas`}
             <small>{filtered.length} {filtered.length === 1 ? 'item' : 'items'}</small>
           </h2>
           {hasFilters && <button className="hm-reset" onClick={resetFilters}>Reset filters</button>}
@@ -158,14 +167,16 @@ function HomePage() {
 
         {filtered.length === 0 ? (
           <div className="hm-empty">
-            <div className="hm-empty-icon">🍕</div>
-            <h3>Koi pizza nahi mila</h3>
+            <div className="hm-empty-icon">{category === 'Saved' ? '🤍' : '🍕'}</div>
+            <h3>{category === 'Saved' && !search.trim() ? 'Abhi koi favourite nahi' : 'Koi pizza nahi mila'}</h3>
             <p>
-              {search.trim()
-                ? <>“<strong>{search.trim()}</strong>” se milta-julta kuch nahi hai. Spelling check karo ya filter hatao.</>
-                : 'Is category me abhi koi pizza nahi hai.'}
+              {category === 'Saved' && !search.trim()
+                ? 'Kisi bhi pizza ke 🤍 par tap karo, wo yahan save ho jaayega.'
+                : search.trim()
+                  ? <>“<strong>{search.trim()}</strong>” se milta-julta kuch nahi hai. Spelling check karo ya filter hatao.</>
+                  : 'Is category me abhi koi pizza nahi hai.'}
             </p>
-            <button className="btn-primary" onClick={resetFilters}>Clear Filters</button>
+            <button className="btn-primary" onClick={resetFilters}>{category === 'Saved' ? 'Poora menu dekho' : 'Clear Filters'}</button>
           </div>
         ) : (
           <div className="hm-grid">
@@ -174,9 +185,11 @@ function HomePage() {
               const isVeg   = tags.includes('veg');
               const isSpicy = tags.includes('spicy');
               const qty     = qtyById[idFor(pizza)] || 0;
+              const soldOut = isUnavailable(pizza.id);
+              const rating  = ratingOf(pizza.id);
 
               return (
-                <article key={pizza.id} className="hm-card">
+                <article key={pizza.id} className={`hm-card${soldOut ? ' soldout' : ''}`}>
                   <div className="hm-card-img" onClick={() => navigate(`/pizza/${pizza.id}`)}>
                     <img
                       src={pizza.image}
@@ -188,10 +201,17 @@ function HomePage() {
                       <i />
                     </span>
                     {isSpicy && <span className="hm-spicy">🌶️ Spicy</span>}
+                    {soldOut && <span className="hm-soldout-badge">Out of stock</span>}
+                    <FavoriteButton pizzaId={pizza.id} className="on-card" />
                   </div>
 
                   <div className="hm-card-body">
                     <h3 title={pizza.name}>{pizza.name}</h3>
+                    {rating ? (
+                      <p className="hm-rating"><span>★</span> {rating.avg.toFixed(1)} <small>({rating.count})</small></p>
+                    ) : (
+                      <p className="hm-rating none">New</p>
+                    )}
                     <p className="hm-desc">{pizza.desc}</p>
 
                     <div className="hm-card-foot">
@@ -200,7 +220,9 @@ function HomePage() {
                         <strong>₹{pizza.price}</strong>
                       </div>
 
-                      {qty > 0 ? (
+                      {soldOut ? (
+                        <button className="hm-add" disabled>SOLD OUT</button>
+                      ) : qty > 0 ? (
                         <div className="hm-stepper" aria-label={`${pizza.name} quantity`}>
                           <button aria-label="Decrease" onClick={() => decreaseQuantity(idFor(pizza))}>−</button>
                           <span>{qty}</span>
@@ -211,9 +233,11 @@ function HomePage() {
                       )}
                     </div>
 
-                    <button className="hm-custom" onClick={() => navigate(`/pizza/${pizza.id}`)}>
-                      ✨ Customize size, crust &amp; toppings
-                    </button>
+                    {!soldOut && (
+                      <button className="hm-custom" onClick={() => navigate(`/pizza/${pizza.id}`)}>
+                        ✨ Customize size, crust &amp; toppings
+                      </button>
+                    )}
                   </div>
                 </article>
               );
